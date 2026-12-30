@@ -1,0 +1,133 @@
+/**
+ * api.test.js - בדיקות אוטומטיות לשרת, על מסד זמני בזיכרון:  npm test
+ * נכתב בעזרת כלי AI (Claude).
+ */
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createApp } from '../app.js';
+import { openDatabase } from '../database.js';
+import { UserRepository } from '../repositories/UserRepository.js';
+import { AiApi } from '../services/AiApi.js';
+
+const ANALYSIS = { summary: 'סיכום', sentiment: 'neutral', riskLevel: 3, opportunities: ['א', 'ב'], risks: ['ג'] };
+const db = openDatabase(':memory:');
+let server, baseUrl;
+
+before(async () => {
+    const { app } = createApp({
+        db,
+        tokenSecret: 'test-secret',
+        stockApi: {
+            getNewStock: async symbol => ({
+                symbol, companyName: 'IBM', sector: 'Technology',
+                history: [{ date: '2026-01-01', close: 100 }, { date: '2026-01-02', close: 110 }]
+            })
+        },
+        newsApi: { getLatest: async () => [] },
+        aiApi: { analyze: async () => ANALYSIS }
+    });
+    server = app.listen(0);
+    await new Promise(resolve => server.once('listening', resolve));
+    baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+});
+after(() => server.close());
+
+async function call(method, path, { body, token } = {}) {
+    const response = await fetch(baseUrl + path, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+        body: body && JSON.stringify(body)
+    });
+    const text = await response.text();
+    return { status: response.status, data: text ? JSON.parse(text) : null };
+}
+
+const signUp = async name =>
+    (await call('POST', '/auth/signup', { body: { displayName: name, email: `${name}@example.com`, password: 'password1' } })).data;
+
+test('הרשמה והתחברות; הסיסמה לא נשמרת ולא נשלחת', async () => {
+    const { user } = await signUp('dana');
+    assert.equal(user.role, 'RegisteredUser');
+    assert.equal(user.hash, undefined);
+    assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('password1'));
+
+    const login = password => call('POST', '/auth/login', { body: { email: 'DANA@example.com', password } });
+    assert.equal((await login('password1')).status, 200);
+    assert.equal((await login('wrong-one')).status, 401);
+    const again = await call('POST', '/auth/signup', { body: { displayName: 'dana', email: 'dana@example.com', password: 'password1' } });
+    assert.equal(again.status, 409);
+});
+
+test('קלט לא תקין נדחה', async () => {
+    const attempt = body => call('POST', '/auth/signup', { body }).then(result => result.status);
+    assert.equal(await attempt({ displayName: 'x', email: 'a@b.co', password: 'password1' }), 400);
+    assert.equal(await attempt({ displayName: 'name', email: 'bad', password: 'password1' }), 400);
+    assert.equal(await attempt({ displayName: 'name', email: 'a@b.co', password: 'short' }), 400);
+    assert.equal(await attempt(undefined), 400);
+});
+
+test('הרשאות: אורח, משתמש ומנהל', async () => {
+    const { user, token } = await signUp('avi');
+    const setHot = options => call('PATCH', '/stocks/AMZN', { body: { isHot: true }, ...options }).then(result => result.status);
+    assert.equal((await call('GET', '/watchlist')).status, 401);
+    assert.equal(await setHot(), 403);
+    assert.equal(await setHot({ token }), 403);
+    assert.equal((await call('GET', '/watchlist', { token: `${token}x` })).status, 401);
+
+    new UserRepository(db).makeAdmin(user.email);
+    assert.equal(await setHot({ token }), 200);
+    assert.equal((await call('GET', '/admin/stats', { token })).status, 200);
+});
+
+test('רשימת מעקב: הוספה, סינון, פופולריות ומחיקה', async () => {
+    const { token } = await signUp('noa');
+    await call('POST', '/watchlist', { token, body: { symbol: 'tsla' } });
+    await call('POST', '/watchlist', { token, body: { symbol: 'TSLA' } });
+    const added = await call('POST', '/watchlist', { token, body: { symbol: 'IBM' } });
+    assert.equal(added.data.currentPrice, 110);
+    assert.equal(Math.round(added.data.changePercent), 10);
+    assert.equal(added.data.priceSource, 'api');
+
+    const symbols = async query => (await call('GET', `/watchlist${query}`, { token })).data.map(stock => stock.symbol).sort();
+    assert.deepEqual(await symbols(''), ['IBM', 'TSLA']);
+    assert.deepEqual(await symbols('?sector=Automotive'), ['TSLA']);
+    assert.deepEqual(await symbols(`?sector=${encodeURIComponent("' OR 1=1 --")}`), []);
+    assert.equal(db.prepare("SELECT followers FROM popular_stocks WHERE symbol = 'TSLA'").get().followers, 1);
+
+    assert.equal((await call('DELETE', '/watchlist/TSLA', { token })).status, 204);
+    assert.deepEqual(await symbols(''), ['IBM']);
+});
+
+test('ניתוח AI נשמר בשתי טבלאות ונטען בחזרה', async () => {
+    const { token } = await signUp('gil');
+    assert.equal((await call('POST', '/stocks/AAPL/analysis')).status, 401);
+    assert.equal((await call('POST', '/stocks/AAPL/analysis', { token })).status, 201);
+    const { analysis } = (await call('GET', '/stocks/AAPL', { token })).data;
+    assert.deepEqual(analysis.opportunities, ANALYSIS.opportunities);
+    assert.deepEqual(analysis.risks, ANALYSIS.risks);
+    assert.equal((await call('GET', '/stocks/AAPL')).data.analysis, null);
+});
+
+test('תשובת AI לא תקינה נדחית', () => {
+    assert.deepEqual(AiApi.parse(JSON.stringify(ANALYSIS)), ANALYSIS);
+    assert.throws(() => AiApi.parse('not json'));
+    assert.throws(() => AiApi.parse(JSON.stringify({ ...ANALYSIS, riskLevel: 9 })));
+});
+
+test('כתבות שמורות: משתמש לא יכול למחוק כתבה של אחר', async () => {
+    const [owner, other] = [await signUp('ron'), await signUp('maya')];
+    const article = { title: 'News', url: 'https://example.com/a', source: 'Site' };
+    const { data } = await call('POST', '/favorites', { token: owner.token, body: article });
+    const count = async () => (await call('GET', '/favorites', { token: owner.token })).data.length;
+
+    await call('DELETE', `/favorites/${data[0].id}`, { token: other.token });
+    assert.equal(await count(), 1);
+    await call('DELETE', `/favorites/${data[0].id}`, { token: owner.token });
+    assert.equal(await count(), 0);
+    const bad = await call('POST', '/favorites', { token: owner.token, body: { ...article, url: 'javascript:alert(1)' } });
+    assert.equal(bad.status, 400);
+});
+
+test('מפתחות זרים נאכפים', () => {
+    assert.throws(() => db.prepare("INSERT INTO watchlists (user_id, symbol) VALUES (9999, 'AAPL')").run(), /FOREIGN KEY/);
+});

@@ -1,67 +1,68 @@
 /**
- * HotStocksGrid.js
- * ----------------
- * רכיב גריד דינמי המציג את המניות החמות במערכת.
+ * stockLists.js - רשימות מניות: רשימה עם כפתור פעולה, רצועת המניות החמות והעמודה הצדדית.
+ * נכתב בעזרת כלי AI (Claude).
  */
-
 import { escapeHtml } from '../utils/html.js';
+import { renderStockRow, renderChange, formatPrice } from './stockParts.js';
 
-export function renderHotStocksGrid(stocks = []) {
-    if (!stocks || stocks.length === 0) {
-        return `
-            <div style="text-align: center; padding: 40px; color: var(--text-muted); background: rgba(0,0,0,0.2); border-radius: var(--radius-md);">
-                אין מניות חמות להצגה כרגע.
-            </div>
-        `;
-    }
+const HOT_TAG = '<span class="tag tag-hot">HOT 🔥</span>';
 
-    return `
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px;">
-      ${stocks.map(stock => {
+/** רשימת המניות בעמוד הבית. כפתור הוספה מוצג רק למשתמש מחובר */
+export function renderStockList(stocks, user) {
+    if (stocks.length === 0) return '<p class="empty">לא נמצאו מניות מתאימות.</p>';
+    return `<ul>${stocks.map(stock => {
         const symbol = escapeHtml(stock.symbol);
-        const companyName = escapeHtml(stock.companyName);
-        const sector = escapeHtml(stock.sector);
-        const price = Number(stock.currentPrice);
-        const priceLabel = stock.priceSource === 'api' ? 'מחיר API שמור' : 'מחיר דוגמה';
-        return `
-        <div class="glass-panel" style="padding: 20px; display: flex; flex-direction: column; justify-content: space-between; position: relative;">
-          ${stock.isHot ? `
-            <div style="position: absolute; top: 12px; left: 12px;">
-              <span class="badge badge-bull" style="font-size: 0.7rem; padding: 2px 8px;">HOT 🔥</span>
-            </div>
-          ` : ''}
-          <div>
-            <div style="display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px;">
-              <h4 style="font-size: 1.4rem; font-family: monospace; font-weight: 800; margin: 0;">${symbol}</h4>
-              <span style="font-size: 0.85rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 140px;">
-                ${companyName}
-              </span>
-            </div>
-            <div style="font-size: 0.75rem; color: var(--accent-secondary); margin-bottom: 14px;">
-              ${sector}
-            </div>
+        let action = '';
+        if (user) {
+            action = user.watchlist.has(stock.symbol)
+                ? `<button class="icon-btn" disabled aria-label="${symbol} כבר ברשימת המעקב"><i data-lucide="check-circle"></i></button>`
+                : `<button class="icon-btn outlined" data-action="watch" data-symbol="${symbol}" aria-label="הוסף את ${symbol} למעקב"><i data-lucide="plus"></i></button>`;
+        }
+        return renderStockRow(stock, action, stock.isHot ? HOT_TAG : '');
+    }).join('')}</ul>`;
+}
 
-            <div style="margin-bottom: 16px;">
-              <div style="font-size: 1.5rem; font-weight: 800; color: var(--text-main); font-family: monospace;">
-                ${Number.isFinite(price) && price > 0 ? `$${price.toFixed(2)}` : 'לא זמין'}
-              </div>
-              <span style="font-size: 0.75rem; color: var(--text-muted);">
-                ${priceLabel}
-              </span>
-            </div>
-          </div>
+/** רשימת המעקב באזור האישי, עם כפתור הסרה */
+export function renderWatchlist(stocks) {
+    if (stocks.length === 0) return '<p class="empty">הרשימה ריקה. הוסיפו מניה לפי הסימול שלה.</p>';
+    return `<ul>${stocks.map(stock => {
+        const symbol = escapeHtml(stock.symbol);
+        return renderStockRow(
+            stock,
+            `<button class="icon-btn danger" data-action="unwatch" data-symbol="${symbol}" aria-label="הסר את ${symbol} מהמעקב"><i data-lucide="trash-2"></i></button>`,
+            `<span class="tag">${escapeHtml(stock.sector)}</span>`
+        );
+    }).join('')}</ul>`;
+}
 
-          <div style="display: flex; gap: 8px;">
-            <a href="#details?sym=${encodeURIComponent(stock.symbol)}" class="btn btn-secondary" style="flex: 1; font-size: 0.8rem; padding: 7px; text-decoration: none;">
-              גרף ופרטים
-            </a>
-            <button class="add-to-watchlist-quick btn btn-primary" data-symbol="${symbol}" data-price="${price}" style="padding: 7px 12px;" title="הוסף למעקב">
-              <i data-lucide="plus" style="width: 14px; height: 14px;"></i>
-            </button>
-          </div>
-        </div>
-      `;
-      }).join('')}
-    </div>
-    `;
+export function renderTickerStrip(stocks, activeSymbol) {
+    return `
+      <nav class="ticker" aria-label="מניות חמות">
+        ${stocks.filter(stock => stock.isHot).map(stock => `
+          <a class="ticker-item ${stock.symbol === activeSymbol ? 'active' : ''}" href="#details?sym=${encodeURIComponent(stock.symbol)}">
+            <strong><bdi>${escapeHtml(stock.symbol)}</bdi></strong>
+            <span class="num">${formatPrice(stock.currentPrice)}</span>
+            ${renderChange(stock)}
+          </a>`).join('')}
+      </nav>`;
+}
+
+export function renderWatchlistAside(user) {
+    let body;
+    if (!user) {
+        body = `
+          <div class="section">
+            <p class="muted small aside-text">התחברו כדי לשמור מניות, לשמור כתבות ולקבל ניתוח AI.</p>
+            <a href="#auth" class="btn btn-primary btn-block">התחברות / הרשמה</a>
+          </div>`;
+    } else if (user.watchlist.items.length === 0) {
+        body = '<p class="section muted small">הרשימה ריקה. לחצו על + ליד מניה כדי להוסיף אותה.</p>';
+    } else {
+        body = `<ul>${user.watchlist.items.map(stock => renderStockRow(stock)).join('')}</ul>`;
+    }
+    return `
+      <aside class="aside" aria-labelledby="aside-title">
+        <div class="section aside-head"><h2 id="aside-title" class="section-title">רשימת המעקב שלי</h2></div>
+        ${body}
+      </aside>`;
 }

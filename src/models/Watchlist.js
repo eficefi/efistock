@@ -1,29 +1,22 @@
 /**
- * Watchlist.js
- * מחלקת מעקב מניות – מממשת את עקרון ההכלה (Composition).
- * מכילה בתוכה אוסף (Array) של אובייקטים מסוג Stock ומבצעת עליהם פעולות וחישובים אלגוריתמיים.
+ * Watchlist.js - רשימת מעקב. מדגימה הכלה (Composition): מכילה אובייקטים מסוג Stock.
+ * נכתב בעזרת כלי AI (Claude).
  */
 export class Watchlist {
-    constructor(watchlistId, ownerId) {
-        this.watchlistId = watchlistId;
-        this.ownerId = ownerId;
-        this.items = []; // מערך המכיל אובייקטים מסוג Stock (הכלה!)
+    constructor(stocks = []) {
+        this.items = stocks;
     }
 
+    has(symbol) { return this.items.some(stock => stock.symbol === symbol); }
+
     addStock(stock) {
-        // בדיקה האם המניה כבר קיימת ברשימה
-        const exists = this.items.some(s => s.symbol === stock.symbol);
-        if (!exists) {
-            this.items.push(stock);
-        }
+        if (!this.has(stock.symbol)) this.items.push(stock);
     }
 
     removeStock(symbol) {
-        this.items = this.items.filter(s => s.symbol !== symbol);
+        this.items = this.items.filter(stock => stock.symbol !== symbol);
     }
 
-    getTotalPortfolioValue() {
-        // חישוב אלגוריתמי של שווי כל המניות ברשימה
-        return this.items.reduce((total, stock) => total + (stock.currentPrice || 0), 0);
-    }
+    getSectors() { return [...new Set(this.items.map(stock => stock.sector))].sort(); }
+    getTotalPrice() { return this.items.reduce((total, stock) => total + (stock.currentPrice || 0), 0); }
 }

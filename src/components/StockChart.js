@@ -1,8 +1,7 @@
 /**
- * StockChart.js
- * -------------
- * רכיב גרף מחירים אינטראקטיבי מבוסס Chart.js.
- * מציג תנועות שערים היסטוריות עם גרדיאנט FinTech מודרני.
+ * StockChart.js - גרף מחירי סגירה (Chart.js).
+ * הקו ירוק כשהמחיר עלה בתקופה המוצגת ואדום כשירד.
+ * נכתב בעזרת כלי AI (Claude).
  */
 
 import Chart from 'chart.js/auto';
@@ -30,9 +29,11 @@ export class StockChart {
         const dataPoints = history.map(point => Number(point.close));
 
         const ctx = this.canvas.getContext('2d');
-        const gradient = ctx.createLinearGradient(0, 0, 0, 320);
-        gradient.addColorStop(0, 'rgba(99, 102, 241, 0.45)');
-        gradient.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
+        const isDown = dataPoints.at(-1) < dataPoints[0];
+        const color = isDown ? '204, 41, 54' : '8, 128, 79';
+        const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.parentElement.clientHeight);
+        gradient.addColorStop(0, `rgba(${color}, 0.18)`);
+        gradient.addColorStop(1, `rgba(${color}, 0)`);
 
         this.chartInstance = new Chart(this.canvas, {
             type: 'line',
@@ -41,13 +42,12 @@ export class StockChart {
                 datasets: [{
                     label: `שער מניית ${symbol} ($)`,
                     data: dataPoints,
-                    borderColor: '#6366f1',
-                    borderWidth: 3,
-                    pointBackgroundColor: '#06b6d4',
-                    pointBorderColor: '#ffffff',
-                    pointRadius: 4,
-                    pointHoverRadius: 7,
-                    tension: 0.35,
+                    borderColor: `rgb(${color})`,
+                    borderWidth: 2,
+                    pointBackgroundColor: `rgb(${color})`,
+                    pointRadius: 0,
+                    pointHoverRadius: 5,
+                    tension: 0.2,
                     fill: true,
                     backgroundColor: gradient
                 }]
@@ -55,21 +55,12 @@ export class StockChart {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
                 plugins: {
-                    legend: {
-                        display: true,
-                        
-                        labels: {
-                            color: '#cbd5e1',
-                            font: { family: 'Rubik, sans-serif', size: 12 }
-                        }
-                    },
+                    legend: { display: false },
                     tooltip: {
-                        backgroundColor: 'rgba(15, 23, 42, 0.9)',
-                        titleColor: '#f8fafc',
-                        bodyColor: '#38bdf8',
-                        borderColor: 'rgba(255, 255, 255, 0.1)',
-                        borderWidth: 1,
+                        backgroundColor: '#0e1318',
+                        displayColors: false,
                         padding: 12,
                         callbacks: {
                             label: (context) => ` מחיר סגירה: $${context.parsed.y.toFixed(2)}`
@@ -78,14 +69,20 @@ export class StockChart {
                 },
                 scales: {
                     x: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
-                        ticks: { color: '#94a3b8', font: { family: 'monospace' } }
+                        grid: { display: false },
+                        ticks: {
+                            color: '#59636e',
+                            maxRotation: 0,
+                            autoSkipPadding: 24,
+                            callback: (index) => labels[index].slice(5).split('-').reverse().join('/')
+                        }
                     },
                     y: {
-                        grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                        position: 'right',
+                        border: { display: false },
+                        grid: { color: '#e3e7eb' },
                         ticks: {
-                            color: '#94a3b8',
-                            font: { family: 'monospace' },
+                            color: '#59636e',
                             callback: (val) => `$${val}`
                         }
                     }

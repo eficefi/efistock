@@ -1,19 +1,15 @@
 /**
- * User.js
- * מחלקת הבסיס המופשטת (Abstract Class) של כל סוגי המשתמשים במערכת.
- * לא ניתן ליצור מופע ישיר ממנה (תזרוק שגיאה אם ינסו new User).
+ * User.js - מחלקת בסיס מופשטת לכל סוגי המשתמשים.
+ * נכתב בעזרת כלי AI (Claude).
  */
 export class User {
-    constructor(uid, email, displayName) {
-        if (this.constructor === User) {
-            throw new Error("Cannot instantiate abstract class User directly.");
-        }
-        this.uid = uid;
+    constructor({ id, email, displayName }, watchlist) {
+        if (new.target === User) throw new Error('User היא מחלקה מופשטת. יש ליצור RegisteredUser או AdminUser.');
+        this.id = id;
         this.email = email;
         this.displayName = displayName;
+        this.watchlist = watchlist; // הכלה: לכל משתמש יש Watchlist
     }
 
-    getRole() {
-        return "BaseUser";
-    }
+    canManageStocks() { return false; }
 }

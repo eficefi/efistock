@@ -1,0 +1,57 @@
+/**
+ * AuthService.js - הצפנת סיסמאות ואסימוני התחברות.
+ * השרת לא שומר מי מחובר (Stateless): כל בקשה נושאת אסימון חתום.
+ * נכתב בעזרת כלי AI (Claude).
+ */
+import { createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { HttpError } from '../errors.js';
+
+const scryptAsync = promisify(scrypt);
+const TOKEN_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
+export class AuthService {
+    constructor(users, secret) {
+        this.users = users;
+        this.secret = secret;
+    }
+
+    /** salt אקראי לכל משתמש, כך שסיסמאות זהות נשמרות באופן שונה */
+    async hashPassword(password, salt = randomBytes(16).toString('hex')) {
+        const hash = (await scryptAsync(password, salt, 64)).toString('hex');
+        return { hash, salt };
+    }
+
+    async signUp({ email, password, displayName }) {
+        const credentials = await this.hashPassword(password);
+        if (this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום במערכת.');
+        return this.createSession(this.users.create({ email, displayName, ...credentials }));
+    }
+
+    async signIn({ email, password }) {
+        const account = this.users.findForLogin(email);
+        // מחשבים גם כשאין משתמש כזה, כדי שזמן התשובה לא יגלה אילו אימיילים רשומים
+        const { hash } = await this.hashPassword(password, account?.salt ?? 'no-such-user');
+        if (!account || !timingSafeEqual(Buffer.from(hash), Buffer.from(account.hash))) {
+            throw new HttpError(401, 'האימייל או הסיסמה שגויים.');
+        }
+        return this.createSession(this.users.findById(account.id));
+    }
+
+    createSession(user) {
+        const payload = Buffer.from(JSON.stringify({ id: user.id, expires: Date.now() + TOKEN_LIFETIME_MS })).toString('base64url');
+        return { user, token: `${payload}.${this.sign(payload)}` };
+    }
+
+    sign(payload) { return createHmac('sha256', this.secret).update(payload).digest('base64url'); }
+
+    /** מחזיר את המשתמש ששייך לאסימון, או null אם האסימון מזויף או פג */
+    verify(token) {
+        const [payload = '', signature = ''] = String(token ?? '').split('.');
+        const given = Buffer.from(signature);
+        const expected = Buffer.from(this.sign(payload));
+        if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+        const { id, expires } = JSON.parse(Buffer.from(payload, 'base64url').toString());
+        return expires > Date.now() ? this.users.findById(id) : null;
+    }
+}

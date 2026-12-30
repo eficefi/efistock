@@ -1,90 +1,29 @@
 /**
- * AuthView.js
- * -----------
- * מסך הרשמה והתחברות למערכת.
+ * AuthView.js - תצוגת ההרשמה וההתחברות.
+ * בדיקות התקינות כאן הן לנוחות המשתמש; השרת בודק הכול שוב.
+ * נכתב בעזרת כלי AI (Claude).
  */
+const renderField = (name, label, attributes) => `
+    <div class="field">
+      <label for="auth-${name}">${label}</label>
+      <input id="auth-${name}" name="${name}" class="input" required ${attributes}>
+    </div>`;
 
-import { escapeHtml } from '../utils/html.js';
-
-export function renderAuthView(activeTab = 'signin', message = { text: '', type: '' }, firebaseConfigured = false) {
-    const disabled = firebaseConfigured ? '' : 'disabled';
-
+export function renderAuthView({ isSignUp }) {
     return `
-    <div style="max-width: 480px; margin: 40px auto;">
-      <div class="glass-panel" style="padding: 32px;">
-        
-        <div style="text-align: center; margin-bottom: 24px;">
-          <div style="width: 52px; height: 52px; border-radius: 14px; background: var(--accent-gradient); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; box-shadow: var(--shadow-glow);">
-            <i data-lucide="lock" style="color: white; width: 26px; height: 26px;"></i>
-          </div>
-          <h2 style="font-size: 1.6rem; font-weight: 800; margin-bottom: 6px;">כניסה למערכת EfiStock</h2>
-          <p style="font-size: 0.85rem; color: var(--text-muted); margin: 0;">התחבר כדי לגשת לדשבורד האישי ולרשימות המעקב שלך</p>
+      <div class="auth">
+        <h2>${isSignUp ? 'פתיחת חשבון' : 'ברוכים השבים'}</h2>
+        <div class="tabs">
+          <button class="tab ${isSignUp ? '' : 'active'}" data-action="tab-signin" aria-pressed="${!isSignUp}">התחברות</button>
+          <button class="tab ${isSignUp ? 'active' : ''}" data-action="tab-signup" aria-pressed="${isSignUp}">הרשמה</button>
         </div>
-
-        <!-- Tab Selector -->
-        <div style="display: flex; border-bottom: 1px solid var(--border-subtle); margin-bottom: 20px;">
-          <button id="auth-view-tab-signin" style="flex: 1; padding: 10px; background: none; border: none; border-bottom: 2px solid ${activeTab === 'signin' ? 'var(--accent-primary)' : 'transparent'}; color: ${activeTab === 'signin' ? 'white' : 'var(--text-muted)'}; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
-            <i data-lucide="log-in" style="width: 16px; height: 16px;"></i>
-            התחברות
-          </button>
-          <button id="auth-view-tab-signup" style="flex: 1; padding: 10px; background: none; border: none; border-bottom: 2px solid ${activeTab === 'signup' ? 'var(--accent-primary)' : 'transparent'}; color: ${activeTab === 'signup' ? 'white' : 'var(--text-muted)'}; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;">
-            <i data-lucide="user-plus" style="width: 16px; height: 16px;"></i>
-            הרשמה
-          </button>
-        </div>
-
-        ${!firebaseConfigured ? `
-          <div role="alert" style="padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 0.85rem;">
-            שירות ההתחברות אינו מוגדר. יש להגדיר פרטי Firebase בקובץ .env ולהפעיל Email/Password בפרויקט.
-          </div>
-        ` : ''}
-
-        ${message.text ? `
-          <div style="padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; ${message.type === 'success' ? 'background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399;' : 'background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(244, 63, 94, 0.4); color: #fb7185;'}">
-            <i data-lucide="${message.type === 'success' ? 'check-circle' : 'alert-triangle'}" style="width: 16px; height: 16px;"></i>
-            ${escapeHtml(message.text)}
-          </div>
-        ` : ''}
-
-        ${activeTab === 'signin' ? `
-          <!-- Sign In Form -->
-          <form id="view-signin-form" style="display: flex; flex-direction: column; gap: 14px;">
-            <div>
-              <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">אימייל:</label>
-              <input type="email" id="view-signin-email" required placeholder="name@example.com" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
-            </div>
-            <div>
-              <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">סיסמה:</label>
-              <input type="password" id="view-signin-password" required placeholder="••••••••" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
-            </div>
-            <button type="submit" class="btn btn-primary" ${disabled} style="margin-top: 8px; padding: 12px;">
-              <i data-lucide="log-in" style="width: 16px; height: 16px;"></i>
-              התחבר עכשיו
-            </button>
-          </form>
-        ` : `
-          <!-- Sign Up Form -->
-          <form id="view-signup-form" style="display: flex; flex-direction: column; gap: 14px;">
-            <div>
-              <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">שם מלא:</label>
-              <input type="text" id="view-signup-name" required placeholder="ישראל ישראלי" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
-            </div>
-            <div>
-              <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">אימייל:</label>
-              <input type="email" id="view-signup-email" required placeholder="name@example.com" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
-            </div>
-            <div>
-              <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">סיסמה (לפחות 6 תווים):</label>
-              <input type="password" id="view-signup-password" required minlength="6" placeholder="••••••••" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
-            </div>
-            <button type="submit" class="btn btn-primary" ${disabled} style="margin-top: 8px; padding: 12px;">
-              <i data-lucide="user-plus" style="width: 16px; height: 16px;"></i>
-              הירשם ופתח חשבון
-            </button>
-          </form>
-        `}
-
-      </div>
-    </div>
-    `;
+        <form class="form" data-action="submit">
+          ${isSignUp ? renderField('displayName', 'שם מלא', 'type="text" minlength="2" maxlength="60" autocomplete="name"') : ''}
+          ${renderField('email', 'אימייל', 'type="email" maxlength="254" autocomplete="email" dir="ltr"')}
+          ${isSignUp
+              ? renderField('password', 'סיסמה (לפחות 8 תווים)', 'type="password" minlength="8" maxlength="128" autocomplete="new-password" dir="ltr"')
+              : renderField('password', 'סיסמה', 'type="password" maxlength="128" autocomplete="current-password" dir="ltr"')}
+          <button class="btn btn-primary btn-block">${isSignUp ? 'פתיחת חשבון' : 'התחברות'}</button>
+        </form>
+      </div>`;
 }

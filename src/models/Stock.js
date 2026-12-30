@@ -1,21 +1,20 @@
 /**
- * Stock.js
- * מחלקת מניה המייצגת אובייקט מניה בודד במערכת עם הנתונים הפיננסיים שלה.
+ * Stock.js - מניה אחת, כפי שהיא מגיעה מהשרת.
+ * נכתב בעזרת כלי AI (Claude).
  */
 export class Stock {
-    constructor(symbol, companyName, currentPrice, sector, isHot = false, changePercent = null, priceSource = 'sample') {
+    constructor({ symbol, companyName, sector, currentPrice, changePercent, priceSource, isHot }) {
         this.symbol = symbol;
         this.companyName = companyName;
-        this.currentPrice = Number(currentPrice);
         this.sector = sector;
+        this.currentPrice = currentPrice;
+        this.changePercent = changePercent ?? null;
+        this.priceSource = priceSource; // 'api' או 'sample'
         this.isHot = Boolean(isHot);
-        this.changePercent = changePercent === null || changePercent === undefined || changePercent === ''
-            ? null
-            : Number.isFinite(Number(changePercent)) ? Number(changePercent) : null;
-        this.priceSource = priceSource;
     }
 
-    getSummary() {
-        return `${this.companyName} (${this.symbol}) - $${this.currentPrice} [Sector: ${this.sector}]`;
+    matches(query, sector) {
+        const text = `${this.symbol} ${this.companyName}`.toLowerCase();
+        return text.includes(query.trim().toLowerCase()) && (!sector || this.sector === sector);
     }
 }
