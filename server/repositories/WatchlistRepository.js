@@ -14,7 +14,7 @@ export class WatchlistRepository extends BaseRepository {
             ORDER BY watchlists.added_at, stock_details.symbol`, userId, sector, sector);
     }
 
-    add(userId, symbol) { this.run('INSERT OR IGNORE INTO watchlists (user_id, symbol) VALUES (?, ?)', userId, symbol); }
-    remove(userId, symbol) { this.run('DELETE FROM watchlists WHERE user_id = ? AND symbol = ?', userId, symbol); }
+    add(userId, symbol) { return this.run('INSERT OR IGNORE INTO watchlists (user_id, symbol) VALUES (?, ?)', userId, symbol); }
+    remove(userId, symbol) { return this.run('DELETE FROM watchlists WHERE user_id = ? AND symbol = ?', userId, symbol); }
     findPopular(limit = 5) { return this.all('SELECT * FROM popular_stocks LIMIT ?', limit); }
 }

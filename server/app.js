@@ -27,17 +27,17 @@ export function createApp({ db, tokenSecret, stockApi, newsApi, aiApi, googleAut
     app.use('/api', api);
 
     api.use(express.json({ limit: '20kb' }));
-    api.use((req, res, next) => {
-        req.user = auth.verify(req.get('Authorization')?.replace(/^Bearer /, ''));
+    api.use(async (req, res, next) => {
+        req.user = await auth.verify(req.get('Authorization')?.replace(/^Bearer /, ''));
         next();
     });
 
     const requireUser = (req, res, next) => next(req.user ? undefined : new HttpError(401, 'צריך להתחבר כדי לבצע את הפעולה.'));
     const requireAdmin = (req, res, next) => next(req.user?.role === 'AdminUser' ? undefined : new HttpError(403, 'הפעולה מותרת למנהל בלבד.'));
 
-    const findStock = value => {
+    const findStock = async value => {
         const symbol = Validator.symbol(value);
-        const stock = stocks.findBySymbol(symbol);
+        const stock = await stocks.findBySymbol(symbol);
         if (!stock) throw new HttpError(404, `המניה ${symbol} לא נמצאה.`);
         return stock;
     };
@@ -66,71 +66,73 @@ export function createApp({ db, tokenSecret, stockApi, newsApi, aiApi, googleAut
     api.get('/auth/me', requireUser, (req, res) => res.json(req.user));
 
     // ---------- מניות ----------
-    api.get('/stocks', (req, res) => res.json(stocks.findAll()));
+    api.get('/stocks', async (req, res) => res.json(await stocks.findAll()));
 
-    api.get('/stocks/:symbol', (req, res) => {
-        const stock = findStock(req.params.symbol);
+    api.get('/stocks/:symbol', async (req, res) => {
+        const stock = await findStock(req.params.symbol);
         res.json({
             stock,
-            history: stocks.getHistory(stock.symbol),
-            analysis: req.user ? analyses.findLatest(req.user.id, stock.symbol) : null
+            history: await stocks.getHistory(stock.symbol),
+            analysis: req.user ? await analyses.findLatest(req.user.id, stock.symbol) : null
         });
     });
 
-    api.patch('/stocks/:symbol', requireAdmin, (req, res) => {
-        const stock = findStock(req.params.symbol);
-        res.json(stocks.setHot(stock.symbol, Validator.boolean(req.body?.isHot, 'isHot')));
+    api.patch('/stocks/:symbol', requireAdmin, async (req, res) => {
+        const stock = await findStock(req.params.symbol);
+        res.json(await stocks.setHot(stock.symbol, Validator.boolean(req.body?.isHot, 'isHot')));
     });
 
     api.post('/stocks/:symbol/analysis', requireUser, async (req, res) => {
-        const stock = findStock(req.params.symbol);
-        const result = await aiApi.analyze(stock, stocks.getHistory(stock.symbol));
-        res.status(201).json(analyses.save(req.user.id, stock.symbol, result));
+        const stock = await findStock(req.params.symbol);
+        const result = await aiApi.analyze(stock, await stocks.getHistory(stock.symbol));
+        res.status(201).json(await analyses.save(req.user.id, stock.symbol, result));
     });
 
     // ---------- רשימת מעקב ----------
-    api.get('/watchlist', requireUser, (req, res) => {
-        res.json(watchlists.findByUser(req.user.id, req.query.sector ? String(req.query.sector) : null));
+    api.get('/watchlist', requireUser, async (req, res) => {
+        res.json(await watchlists.findByUser(req.user.id, req.query.sector ? String(req.query.sector) : null));
     });
 
     api.post('/watchlist', requireUser, async (req, res) => {
         const symbol = Validator.symbol(req.body?.symbol);
-        if (!stocks.findBySymbol(symbol)) {
-            const newStock = await stockApi.getNewStock(symbol);
-            // ייתכן שמשתמש אחר הוסיף את המניה בזמן שחיכינו לשירות החיצוני
-            if (!stocks.findBySymbol(symbol)) stocks.create(newStock);
+        if (!await stocks.findBySymbol(symbol)) {
+            await stocks.create(await stockApi.getNewStock(symbol));
         }
-        watchlists.add(req.user.id, symbol);
-        res.status(201).json(stocks.findBySymbol(symbol));
+        await watchlists.add(req.user.id, symbol);
+        res.status(201).json(await stocks.findBySymbol(symbol));
     });
 
-    api.delete('/watchlist/:symbol', requireUser, (req, res) => {
-        watchlists.remove(req.user.id, Validator.symbol(req.params.symbol));
+    api.delete('/watchlist/:symbol', requireUser, async (req, res) => {
+        await watchlists.remove(req.user.id, Validator.symbol(req.params.symbol));
         res.status(204).end();
     });
 
     // ---------- חדשות ----------
-    api.get('/news', async (req, res) => res.json(await newsApi.getLatest()));
-    api.get('/favorites', requireUser, (req, res) => res.json(favorites.findByUser(req.user.id)));
+    api.get('/news', async (req, res) => {
+        const articles = await newsApi.getLatest();
+        // ב-Vercel התשובה נשמרת לחצי שעה, כדי לא לבזבז את מכסת הבקשות
+        res.set('Cache-Control', 's-maxage=1800').json(articles);
+    });
+    api.get('/favorites', requireUser, async (req, res) => res.json(await favorites.findByUser(req.user.id)));
 
-    api.post('/favorites', requireUser, (req, res) => {
-        favorites.add(req.user.id, {
+    api.post('/favorites', requireUser, async (req, res) => {
+        await favorites.add(req.user.id, {
             title: Validator.text(req.body?.title, 'כותרת', { max: 500 }),
             url: Validator.webUrl(req.body?.url),
             source: Validator.text(req.body?.source, 'מקור', { max: 100 }),
             publishedAt: req.body?.publishedAt ? Validator.text(req.body.publishedAt, 'תאריך', { max: 40 }) : null
         });
-        res.status(201).json(favorites.findByUser(req.user.id));
+        res.status(201).json(await favorites.findByUser(req.user.id));
     });
 
-    api.delete('/favorites/:id', requireUser, (req, res) => {
-        favorites.remove(req.user.id, Number(req.params.id) || 0);
+    api.delete('/favorites/:id', requireUser, async (req, res) => {
+        await favorites.remove(req.user.id, Number(req.params.id) || 0);
         res.status(204).end();
     });
 
     // ---------- ניהול ----------
-    api.get('/admin/stats', requireAdmin, (req, res) => {
-        res.json({ userCount: users.count(), popularStocks: watchlists.findPopular() });
+    api.get('/admin/stats', requireAdmin, async (req, res) => {
+        res.json({ userCount: await users.count(), popularStocks: await watchlists.findPopular() });
     });
 
     api.use(() => { throw new HttpError(404, 'הכתובת לא קיימת.'); });

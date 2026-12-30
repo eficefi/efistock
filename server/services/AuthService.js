@@ -24,29 +24,29 @@ export class AuthService {
 
     async signUp({ email, password, displayName }) {
         const credentials = await this.hashPassword(password);
-        if (this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום במערכת.');
-        return this.createSession(this.users.create({ email, displayName, ...credentials }));
+        if (await this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום במערכת.');
+        return this.createSession(await this.users.create({ email, displayName, ...credentials }));
     }
 
     async signIn({ email, password }) {
-        const account = this.users.findForLogin(email);
+        const account = await this.users.findForLogin(email);
         // מחשבים גם כשאין משתמש כזה, כדי שזמן התשובה לא יגלה אילו אימיילים רשומים
         const { hash } = await this.hashPassword(password, account?.salt ?? 'no-such-user');
         if (!account || !timingSafeEqual(Buffer.from(hash), Buffer.from(account.hash))) {
             throw new HttpError(401, 'האימייל או הסיסמה שגויים.');
         }
-        return this.createSession(this.users.findById(account.id));
+        return this.createSession(await this.users.findById(account.id));
     }
 
     /** כניסה עם פרטים ש-GoogleAuth כבר אימת. בכניסה הראשונה נפתח חשבון */
     async signInWithGoogle({ uid, email, displayName }) {
-        const existing = this.users.findByGoogle(uid);
+        const existing = await this.users.findByGoogle(uid);
         if (existing) return this.createSession(existing);
         // סיסמה אקראית שאיש לא יודע, כך שלחשבון הזה אפשר להיכנס רק עם Google
         const credentials = await this.hashPassword(randomBytes(32).toString('hex'));
         // לא מחברים לחשבון סיסמה קיים: ייתכן שמישהו אחר פתח אותו עם האימייל הזה
-        if (this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום עם סיסמה. התחברו עם האימייל והסיסמה.');
-        return this.createSession(this.users.createFromGoogle(uid, { email, displayName, ...credentials }));
+        if (await this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום עם סיסמה. התחברו עם האימייל והסיסמה.');
+        return this.createSession(await this.users.createFromGoogle(uid, { email, displayName, ...credentials }));
     }
 
     createSession(user) {
@@ -57,7 +57,7 @@ export class AuthService {
     sign(payload) { return createHmac('sha256', this.secret).update(payload).digest('base64url'); }
 
     /** מחזיר את המשתמש ששייך לאסימון, או null אם האסימון מזויף או פג */
-    verify(token) {
+    async verify(token) {
         const [payload = '', signature = ''] = String(token ?? '').split('.');
         const given = Buffer.from(signature);
         const expected = Buffer.from(this.sign(payload));

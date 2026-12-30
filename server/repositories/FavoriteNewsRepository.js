@@ -10,10 +10,10 @@ export class FavoriteNewsRepository extends BaseRepository {
     }
 
     add(userId, { title, url, source, publishedAt }) {
-        this.run(`INSERT OR IGNORE INTO favorite_news (user_id, title, url, source, published_at)
+        return this.run(`INSERT OR IGNORE INTO favorite_news (user_id, title, url, source, published_at)
                   VALUES (?, ?, ?, ?, ?)`, userId, title, url, source, publishedAt);
     }
 
     /** התנאי על user_id מונע ממשתמש למחוק כתבה של משתמש אחר */
-    remove(userId, id) { this.run('DELETE FROM favorite_news WHERE id = ? AND user_id = ?', id, userId); }
+    remove(userId, id) { return this.run('DELETE FROM favorite_news WHERE id = ? AND user_id = ?', id, userId); }
 }

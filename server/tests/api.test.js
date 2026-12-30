@@ -1,18 +1,22 @@
 /**
- * api.test.js - בדיקות אוטומטיות לשרת, על מסד זמני בזיכרון:  npm test
+ * api.test.js - בדיקות אוטומטיות לשרת, על מסד זמני:  npm test
  * נכתב בעזרת כלי AI (Claude).
  */
 import assert from 'node:assert/strict';
 import { createSign, generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../app.js';
 import { openDatabase } from '../database.js';
+import { StockRepository } from '../repositories/StockRepository.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import { AiApi } from '../services/AiApi.js';
 import { GoogleAuth } from '../services/GoogleAuth.js';
 
 const ANALYSIS = { summary: 'סיכום', sentiment: 'neutral', riskLevel: 3, opportunities: ['א', 'ב'], risks: ['ג'] };
-const db = openDatabase(':memory:');
+const db = await openDatabase({ url: `file:${join(mkdtempSync(join(tmpdir(), 'efistock-')), 'test.db')}` });
 let server, baseUrl;
 
 // מפתחות זמניים במקום המפתחות של Google, כדי לבדוק את אימות החתימה בלי אינטרנט
@@ -66,7 +70,7 @@ test('הרשמה והתחברות; הסיסמה לא נשמרת ולא נשלח�
     const { user } = await signUp('dana');
     assert.equal(user.role, 'RegisteredUser');
     assert.equal(user.hash, undefined);
-    assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('password1'));
+    assert.ok(!JSON.stringify((await db.execute('SELECT * FROM users')).rows).includes('password1'));
 
     const login = password => call('POST', '/auth/login', { body: { email: 'DANA@example.com', password } });
     assert.equal((await login('password1')).status, 200);
@@ -91,7 +95,7 @@ test('הרשאות: אורח, משתמש ומנהל', async () => {
     assert.equal(await setHot({ token }), 403);
     assert.equal((await call('GET', '/watchlist', { token: `${token}x` })).status, 401);
 
-    new UserRepository(db).makeAdmin(user.email);
+    await new UserRepository(db).makeAdmin(user.email);
     assert.equal(await setHot({ token }), 200);
     assert.equal((await call('GET', '/admin/stats', { token })).status, 200);
 });
@@ -109,7 +113,7 @@ test('רשימת מעקב: הוספה, סינון, פופולריות ומחיק
     assert.deepEqual(await symbols(''), ['IBM', 'TSLA']);
     assert.deepEqual(await symbols('?sector=Automotive'), ['TSLA']);
     assert.deepEqual(await symbols(`?sector=${encodeURIComponent("' OR 1=1 --")}`), []);
-    assert.equal(db.prepare("SELECT followers FROM popular_stocks WHERE symbol = 'TSLA'").get().followers, 1);
+    assert.equal((await db.execute("SELECT followers FROM popular_stocks WHERE symbol = 'TSLA'")).rows[0].followers, 1);
 
     assert.equal((await call('DELETE', '/watchlist/TSLA', { token })).status, 204);
     assert.deepEqual(await symbols(''), ['IBM']);
@@ -145,8 +149,8 @@ test('כתבות שמורות: משתמש לא יכול למחוק כתבה של
     assert.equal(bad.status, 400);
 });
 
-test('מפתחות זרים נאכפים', () => {
-    assert.throws(() => db.prepare("INSERT INTO watchlists (user_id, symbol) VALUES (9999, 'AAPL')").run(), /FOREIGN KEY/);
+test('מפתחות זרים נאכפים', async () => {
+    await assert.rejects(db.execute("INSERT INTO watchlists (user_id, symbol) VALUES (9999, 'AAPL')"), /FOREIGN KEY/);
 });
 
 test('התחברות עם Google: חשבון נפתח פעם אחת, ואסימון מזויף נדחה', async () => {
@@ -163,6 +167,13 @@ test('התחברות עם Google: חשבון נפתח פעם אחת, ואסימ�
 
     await signUp('noa');
     assert.equal((await enter(googleToken({ sub: 'g2', email: 'noa@example.com' }))).status, 409);
+});
+
+test('טרנזקציה: אם פעולה אחת נכשלת, אף אחת לא נשמרת', async () => {
+    const stocks = new StockRepository(db);
+    const badHistory = [{ date: '2026-01-01', close: 5 }, { date: '2026-01-02', close: -1 }];
+    await assert.rejects(stocks.create({ symbol: 'BAD', companyName: 'Bad', sector: 'Other', history: badHistory }));
+    assert.equal(await stocks.findBySymbol('BAD'), null);
 });
 
 test('AI: כשהמודל עמוס עוברים למודל גיבוי', async () => {

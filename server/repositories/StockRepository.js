@@ -17,34 +17,35 @@ export class StockRepository extends BaseRepository {
 
     /** מניה חדשה: עדכון שלוש טבלאות בפעולה אחת */
     create({ symbol, companyName, sector, history }) {
-        return this.transaction(() => {
-            this.run('INSERT OR IGNORE INTO sectors (name) VALUES (?)', sector);
-            this.run(`INSERT INTO stocks (symbol, company_name, sector_id)
+        return this.transaction(async tx => {
+            await tx.run('INSERT OR IGNORE INTO sectors (name) VALUES (?)', sector);
+            await tx.run(`INSERT OR IGNORE INTO stocks (symbol, company_name, sector_id)
                       VALUES (?, ?, (SELECT id FROM sectors WHERE name = ?))`, symbol, companyName, sector);
-            this.insertHistory(symbol, history);
-            return this.findBySymbol(symbol);
+            await tx.insertHistory(symbol, history);
+            return tx.findBySymbol(symbol);
         });
     }
 
-    saveHistory(symbol, history) { this.transaction(() => this.insertHistory(symbol, history)); }
+    saveHistory(symbol, history) { return this.transaction(tx => tx.insertHistory(symbol, history)); }
 
-    insertHistory(symbol, history) {
-        for (const { date, close } of history) {
-            this.run(`INSERT INTO price_history (symbol, date, close) VALUES (?, ?, ?)
-                      ON CONFLICT (symbol, date) DO UPDATE SET close = excluded.close`, symbol, date, close);
-        }
-        this.markChecked(symbol);
+    async insertHistory(symbol, history) {
+        await this.runMany(`INSERT INTO price_history (symbol, date, close) VALUES (?, ?, ?)
+                            ON CONFLICT (symbol, date) DO UPDATE SET close = excluded.close`,
+            history.map(({ date, close }) => [symbol, date, close]));
+        await this.markChecked(symbol);
     }
 
-    markChecked(symbol) { this.run('UPDATE stocks SET checked_at = ? WHERE symbol = ?', Date.now(), symbol); }
+    markChecked(symbol, time = Date.now()) {
+        return this.run('UPDATE stocks SET checked_at = ? WHERE symbol = ?', time, symbol);
+    }
 
     /** המניה שהכי הרבה זמן לא עודכנה, אם עבר עליה הזמן המותר */
     findStale(maxAgeMs) {
         return this.get('SELECT symbol FROM stocks WHERE checked_at < ? ORDER BY checked_at LIMIT 1', Date.now() - maxAgeMs);
     }
 
-    setHot(symbol, isHot) {
-        this.run('UPDATE stocks SET is_hot = ? WHERE symbol = ?', isHot ? 1 : 0, symbol);
+    async setHot(symbol, isHot) {
+        await this.run('UPDATE stocks SET is_hot = ? WHERE symbol = ?', isHot ? 1 : 0, symbol);
         return this.findBySymbol(symbol);
     }
 }

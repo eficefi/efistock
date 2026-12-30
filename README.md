@@ -1,7 +1,7 @@
 # EfiStock
 
 אתר למעקב אחר מניות: מחירים, גרפים, חדשות, רשימת מעקב אישית וניתוח AI.
-שרת Node.js (Express) עם מסד נתונים SQLite, ולקוח Web שמתאים גם לטלפון.
+שרת Node.js (Express) עם מסד נתונים SQLite (קובץ במחשב, או Turso בענן), ולקוח Web שמתאים גם לטלפון.
 
 ## הפעלה
 
@@ -20,20 +20,24 @@
 
 מסד הנתונים נוצר לבד בקובץ `server/data/efistock.db`. לגיבוי מעתיקים אותו, ולאיפוס מוחקים אותו כשהשרת כבוי.
 
-## אחסון באינטרנט (GitHub + Render)
+## אחסון באינטרנט (GitHub + Vercel)
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/eficefi/efistock)
+האתר: https://efistock.vercel.app. כל push לענף `main` מעלה גרסה חדשה. הגדרה ראשונית:
 
-1. לוחצים על הכפתור, נכנסים ל-Render עם GitHub ומזינים את המפתחות מקובץ `.env`.
-2. מוסיפים את הכתובת שהתקבלה ב-Firebase, תחת Authentication > Settings > Authorized domains.
+1. ב-Vercel, בלשונית Storage, יוצרים מסד Turso ומחברים אותו לפרויקט. נוצרים `TURSO_DATABASE_URL` ו-`TURSO_AUTH_TOKEN`.
+2. ב-Settings > Environment Variables מייבאים את הקובץ `.env`.
+3. ב-Deployments בוחרים Redeploy.
+4. ב-Firebase, תחת Authentication > Settings > Authorized domains, מוסיפים `efistock.vercel.app`.
 
-ההגדרות נמצאות ב-`render.yaml`. במסלול החינמי האתר נרדם אחרי 15 דקות בלי שימוש, ואז מסד הנתונים מתאפס.
+אם מוסיפים את שני ערכי Turso גם ל-`.env` במחשב, המחשב והאתר משתמשים באותו מסד.
 
 ## מבנה
 
 ```
+api/index.js       נקודת הכניסה ב-Vercel
 server/
   schema.sql       טבלאות, מפתחות זרים ו-views
+  setup.js         חיבור חלקי השרת, למחשב ול-Vercel
   app.js           כתובות ה-API והרשאות
   repositories/    שאילתות SQL, מחלקה לכל נושא
   services/        התחברות (גם עם Google), מחירים, חדשות ו-AI

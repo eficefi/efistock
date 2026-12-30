@@ -4,6 +4,7 @@
  * נכתב בעזרת כלי AI (Claude).
  */
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RETRY_MS = 60 * 60 * 1000;
 const CHECK_EVERY_MS = 20_000;
 
 export class PriceUpdater {
@@ -21,14 +22,15 @@ export class PriceUpdater {
     stop() { clearInterval(this.timer); }
 
     async updateNext() {
-        const stale = this.stocks.findStale(DAY_MS);
-        if (!stale) return;
-        // מסמנים לפני הבקשה, כך שגם כישלון לא יגרום לניסיונות חוזרים שיבזבזו את המכסה
-        this.stocks.markChecked(stale.symbol);
+        if (!this.stockApi.apiKey) return;
         try {
-            this.stocks.saveHistory(stale.symbol, await this.stockApi.getHistory(stale.symbol));
+            const stale = await this.stocks.findStale(DAY_MS);
+            if (!stale) return;
+            // מסמנים לפני הבקשה: אם היא תיכשל ננסה שוב רק בעוד שעה, כדי לא לבזבז את המכסה
+            await this.stocks.markChecked(stale.symbol, Date.now() - DAY_MS + RETRY_MS);
+            await this.stocks.saveHistory(stale.symbol, await this.stockApi.getHistory(stale.symbol));
         } catch (error) {
-            console.warn(`עדכון ${stale.symbol} נכשל: ${error.message}`);
+            console.warn(`עדכון מחיר נכשל: ${error.message}`);
         }
     }
 }
