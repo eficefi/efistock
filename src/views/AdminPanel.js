@@ -8,6 +8,8 @@
  * 3. ניהול נתוני המערכת ומעקב אחר הרשאות.
  */
 
+import { escapeHtml } from '../utils/html.js';
+
 export function renderAdminPanelView(currentUser, allStocks = []) {
     // ==========================================
     // Route Guard: בדיקת הרשאת AdminUser בלבד
@@ -23,13 +25,10 @@ export function renderAdminPanelView(currentUser, allStocks = []) {
           </h2>
           <p style="color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 24px;">
             אזור זה מוגבל אך ורק למשתמשים בעלי הרשאת <strong>AdminUser</strong>.
-            ${currentUser ? `הנך מחובר כעת כ-<strong>${currentUser.displayName || currentUser.email}</strong> עם הרשאת <code>${currentUser.role}</code>.` : 'אינך מחובר כרגע למערכת.'}
+            ${currentUser ? `הנך מחובר כעת כ-<strong>${escapeHtml(currentUser.displayName || currentUser.email)}</strong> עם הרשאת <code>${escapeHtml(currentUser.role)}</code>.` : 'אינך מחובר כרגע למערכת.'}
           </p>
           <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-            <button id="admin-switch-to-admin-btn" class="btn btn-primary" style="padding: 10px 20px;">
-              <i data-lucide="shield" style="width: 16px; height: 16px;"></i>
-              התחבר לחשבון Admin לדוגמה
-            </button>
+            ${!currentUser ? '<a href="#auth" class="btn btn-primary" style="padding: 10px 20px; text-decoration: none;">התחבר למערכת</a>' : ''}
             <a href="#home" class="btn btn-secondary" style="padding: 10px 20px; text-decoration: none;">
               חזרה לעמוד הבית
             </a>
@@ -51,7 +50,7 @@ export function renderAdminPanelView(currentUser, allStocks = []) {
               פאנל ניהול מאובטח • Admin Level 2
             </div>
             <h2 style="font-size: 1.85rem; font-weight: 800; margin-bottom: 6px;">
-              שלום, ${currentUser.displayName || 'מנהל מערכת'} 🛡️
+              שלום, ${escapeHtml(currentUser.displayName || 'מנהל מערכת')} 🛡️
             </h2>
             <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">
               כאן תוכל לנהל את קטלוג המניות, לקבוע אילו מניות יופיעו כ-"חמות" בעמוד הבית, ולנטר את נתוני המערכת.
@@ -94,7 +93,7 @@ export function renderAdminPanelView(currentUser, allStocks = []) {
                 <th style="padding: 12px 14px;">סימול</th>
                 <th style="padding: 12px 14px;">שם החברה</th>
                 <th style="padding: 12px 14px;">סקטור</th>
-                <th style="padding: 12px 14px;">שער נוכחי</th>
+                <th style="padding: 12px 14px;">מחיר שמור</th>
                 <th style="padding: 12px 14px;">סטטוס חמה</th>
                 <th style="padding: 12px 14px; text-align: left;">פעולת מנהל</th>
               </tr>
@@ -103,18 +102,18 @@ export function renderAdminPanelView(currentUser, allStocks = []) {
               ${allStocks.map(stock => `
                 <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
                   <td style="padding: 14px; font-family: monospace; font-weight: 700; color: white;">
-                    ${stock.symbol}
+                    ${escapeHtml(stock.symbol)}
                   </td>
                   <td style="padding: 14px; color: var(--text-muted);">
-                    ${stock.companyName}
+                    ${escapeHtml(stock.companyName)}
                   </td>
                   <td style="padding: 14px;">
                     <span class="badge" style="background: rgba(99, 102, 241, 0.1); color: #818cf8; font-size: 0.75rem;">
-                      ${stock.sector}
+                      ${escapeHtml(stock.sector)}
                     </span>
                   </td>
                   <td style="padding: 14px; font-family: monospace; font-weight: 700; color: var(--accent-secondary);">
-                    $${Number(stock.currentPrice).toFixed(2)}
+                    ${Number.isFinite(Number(stock.currentPrice)) ? `$${Number(stock.currentPrice).toFixed(2)}` : 'לא זמין'}
                   </td>
                   <td style="padding: 14px;">
                     ${stock.isHot 
@@ -122,7 +121,7 @@ export function renderAdminPanelView(currentUser, allStocks = []) {
                       : '<span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-dim);">רגילה</span>'}
                   </td>
                   <td style="padding: 14px; text-align: left;">
-                    <button class="admin-toggle-hot-btn btn ${stock.isHot ? 'btn-secondary' : 'btn-primary'}" data-symbol="${stock.symbol}" data-status="${stock.isHot ? 'false' : 'true'}" style="padding: 6px 12px; font-size: 0.75rem;">
+                    <button class="admin-toggle-hot-btn btn ${stock.isHot ? 'btn-secondary' : 'btn-primary'}" data-symbol="${escapeHtml(stock.symbol)}" data-status="${stock.isHot ? 'false' : 'true'}" style="padding: 6px 12px; font-size: 0.75rem;">
                       ${stock.isHot ? 'הסר מסטטוס חמה' : 'הגדר כ-HOT 🔥'}
                     </button>
                   </td>

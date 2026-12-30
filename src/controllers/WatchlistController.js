@@ -6,7 +6,6 @@
  */
 
 import { DataQueriesService } from '../services/DataQueriesService.js';
-import { FirebaseService } from '../services/firebaseService.js';
 
 export class WatchlistController {
     
@@ -23,15 +22,11 @@ export class WatchlistController {
     /**
      * הרצת אלגוריתם אגרגציה לאיתור המניה הפופולרית ביותר
      */
-    async computeMostPopularStock() {
+    async computeMostPopularStock(currentUser) {
+        if (currentUser?.role !== 'AdminUser') {
+            throw new Error('הצגת נתוני כלל המשתמשים מותרת למנהל בלבד.');
+        }
         return await DataQueriesService.getMostPopularStock();
-    }
-
-    /**
-     * זריעת נתוני בדיקה מורכבים ב-Firestore
-     */
-    async seedTestData() {
-        return await DataQueriesService.seedWatchlistTestData();
     }
 }
 

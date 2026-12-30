@@ -9,8 +9,9 @@
  */
 
 import { renderHotStocksGrid } from '../components/HotStocksGrid.js';
+import { escapeHtml } from '../utils/html.js';
 
-export function renderHomeView(hotStocks = [], newsArticles = [], searchQuery = '', selectedSector = 'ALL') {
+export function renderHomeView(hotStocks = [], newsArticles = [], searchQuery = '', selectedSector = 'ALL', newsMessage = '') {
     // סינון מניות לפי חיפוש וסקטור
     const filteredStocks = hotStocks.filter(stock => {
         const matchesQuery = !searchQuery || 
@@ -21,7 +22,7 @@ export function renderHomeView(hotStocks = [], newsArticles = [], searchQuery = 
     });
 
     return `
-    <div style="display: flex; flex-direction: column; gap: 28px;style="height: 38px; padding: 8px 12px; border-radius: 8px; background: rgba(0,0,0,0.28); border: 1px solid var(--border-subtle);">
+    <div style="display: flex; flex-direction: column; gap: 28px;">
        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: -15px;">
             <h3 style="font-size: 1.25rem; display: flex; align-items: center; gap: 8px; margin: 0;">
               <i data-lucide="trending-up" style="color: var(--bull-green); width: 20px; height: 20px;"></i>
@@ -42,7 +43,7 @@ export function renderHomeView(hotStocks = [], newsArticles = [], searchQuery = 
           </select>
         
           <div style="position: relative; direction: rtl;">
-            <input type="text" id="home-search-input" value="${searchQuery}" placeholder="חפש מניה..." style="height: 40px; padding: 8px 36px 8px 12px; background: transparent; border: none; width: 200px;">
+            <input type="text" id="home-search-input" value="${escapeHtml(searchQuery)}" placeholder="חפש מניה..." style="height: 40px; padding: 8px 36px 8px 12px; background: transparent; border: none; width: 200px;">
             <i data-lucide="search" style="position: absolute; right: 3px; top: 12px; width: 14px; height: 14px; color: var(--text-dim);"></i>
           </div>
           
@@ -67,28 +68,41 @@ export function renderHomeView(hotStocks = [], newsArticles = [], searchQuery = 
               מבזקי כלכלה
             </h3>
             <span class="badge" style="background: rgba(6, 182, 212, 0.1); color: var(--accent-secondary); font-size: 0.7rem;">
-              חי מעודכן
+              עדכוני שוק
             </span>
           </div>
 
           <div style="display: flex; flex-direction: column; gap: 14px; max-height: 520px; overflow-y: auto;">
-            ${newsArticles.length > 0 ? newsArticles.map(art => `
+            ${newsArticles.length > 0 ? newsArticles.map(art => {
+              const safeUrl = (() => {
+                try {
+                  const parsedUrl = new URL(art.url);
+                  return ['http:', 'https:'].includes(parsedUrl.protocol) ? parsedUrl.href : '#';
+                } catch {
+                  return '#';
+                }
+              })();
+              const articleTime = new Date(art.publishedAt);
+              const timeLabel = Number.isNaN(articleTime.getTime())
+                ? ''
+                : articleTime.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+              return `
               <div style="background: rgba(255,255,255,0.025); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 12px; transition: var(--transition-smooth);">
                 <div style="display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--text-dim); margin-bottom: 4px;">
-                  <span style="color: #818cf8; font-weight: 600;">${art.source || 'News'}</span>
-                  <span>${new Date(art.publishedAt).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <span style="color: #818cf8; font-weight: 600;">${escapeHtml(art.source || 'News')}</span>
+                  <span>${timeLabel}</span>
                 </div>
                 <h5 style="font-size: 0.85rem; line-height: 1.4; margin: 0 0 6px 0; color: var(--text-main);">
-                  ${art.title}
+                  ${escapeHtml(art.title)}
                 </h5>
-                <a href="${art.url}" target="_blank" rel="noopener noreferrer" style="font-size: 0.725rem; color: var(--accent-secondary); text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
+                <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 0.725rem; color: var(--accent-secondary); text-decoration: none; display: inline-flex; align-items: center; gap: 4px;">
                   לכתבה המלאה
                   <i data-lucide="external-link" style="width: 10px; height: 10px;"></i>
                 </a>
               </div>
-            `).join('') : `
+            `}).join('') : `
               <div style="text-align: center; padding: 20px; color: var(--text-muted);">
-                טוען חדשות...
+                ${escapeHtml(newsMessage || 'לא נמצאו חדשות להצגה.')}
               </div>
             `}
           </div>

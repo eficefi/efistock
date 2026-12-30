@@ -16,34 +16,18 @@ export class StockChart {
     /**
      * יצירה ורינדור של גרף המחירים
      * @param {string} symbol - סימול המניה
-     * @param {number} currentPrice - מחיר נוכחי
+     * @param {Array<{date: string, close: number}>} history - מחירי סגירה היסטוריים
      */
-    render(symbol, currentPrice) {
-        if (!this.canvas) return;
+    render(symbol, history) {
+        if (!this.canvas || !Array.isArray(history) || history.length === 0) return;
 
         // הריסת מופע קודם אם קיים
         if (this.chartInstance) {
             this.chartInstance.destroy();
         }
 
-        // יצירת היסטוריית מחירים מציאותית
-        const pointsCount = 14;
-        const labels = [];
-        const dataPoints = [];
-        let priceCursor = currentPrice * 0.92;
-
-        const now = new Date();
-        for (let i = pointsCount - 1; i >= 0; i--) {
-            const date = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-            labels.push(date.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }));
-            
-            // תנודתיות שוק אקראית עם מגמה לקראת המחיר הנוכחי
-            const fluctuation = (Math.random() - 0.46) * (currentPrice * 0.025);
-            priceCursor = +(priceCursor + fluctuation).toFixed(2);
-            dataPoints.push(priceCursor);
-        }
-        // נקודה אחרונה היא המחיר הנוכחי המדויק
-        dataPoints[dataPoints.length - 1] = Number(currentPrice);
+        const labels = history.map(point => point.date);
+        const dataPoints = history.map(point => Number(point.close));
 
         const ctx = this.canvas.getContext('2d');
         const gradient = ctx.createLinearGradient(0, 0, 0, 320);

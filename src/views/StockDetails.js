@@ -8,7 +8,9 @@
  * 3. כפתור ניתוח AI מהיר להפקת תובנות, סיכונים והזדמנויות השקעה.
  */
 
-export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = false, isInWatchlist = false) {
+import { escapeHtml } from '../utils/html.js';
+
+export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = false, isInWatchlist = false, chartMessage = '') {
     if (!stock) {
         return `
             <div style="text-align: center; padding: 60px 20px; color: var(--text-muted);">
@@ -18,6 +20,10 @@ export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = fal
         `;
     }
 
+    const price = Number(stock.currentPrice);
+    const displayPrice = Number.isFinite(price) && price > 0 ? `$${price.toFixed(2)}` : 'לא זמין';
+    const priceLabel = stock.priceSource === 'api' ? 'מחיר שנשמר מה-API' : 'מחיר דוגמה (לא עדכני)';
+
     return `
     <div style="display: flex; flex-direction: column; gap: 24px;">
       
@@ -26,30 +32,27 @@ export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = fal
         <div>
           <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 6px;">
             <h2 style="font-size: 2.2rem; font-family: monospace; font-weight: 800; margin: 0;">
-              ${stock.symbol}
+              ${escapeHtml(stock.symbol)}
             </h2>
             <span style="font-size: 1.25rem; color: var(--text-muted);">
-              ${stock.companyName}
+              ${escapeHtml(stock.companyName)}
             </span>
             ${stock.isHot ? '<span class="badge badge-bull" style="font-size: 0.8rem;">HOT 🔥</span>' : ''}
           </div>
           <div style="font-size: 0.85rem; color: var(--accent-secondary);">
-            סקטור ראשי: <strong>${stock.sector}</strong> | נסחרת בבורסת ארה"ב (NASDAQ/NYSE)
+            סקטור ראשי: <strong>${escapeHtml(stock.sector)}</strong>
           </div>
         </div>
 
         <div style="display: flex; gap: 24px; align-items: center;">
           <div style="text-align: left;">
-            <div style="font-size: 0.8rem; color: var(--text-muted);">שער אחרון (Real-Time)</div>
+            <div style="font-size: 0.8rem; color: var(--text-muted);">${priceLabel}</div>
             <div style="font-size: 2.2rem; font-weight: 800; font-family: monospace; color: white;">
-              $${Number(stock.currentPrice).toFixed(2)}
-            </div>
-            <div style="font-size: 0.8rem; color: var(--bull-green); font-weight: 600;">
-              ▲ +2.45% היום
+              ${displayPrice}
             </div>
           </div>
 
-          <button id="details-toggle-watchlist-btn" class="btn ${isInWatchlist ? 'btn-secondary' : 'btn-primary'}" data-sym="${stock.symbol}" style="padding: 12px 20px;">
+          <button id="details-toggle-watchlist-btn" class="btn ${isInWatchlist ? 'btn-secondary' : 'btn-primary'}" data-sym="${escapeHtml(stock.symbol)}" style="padding: 12px 20px;">
             <i data-lucide="${isInWatchlist ? 'check-circle' : 'plus'}" style="width: 16px; height: 16px;"></i>
             ${isInWatchlist ? 'במעקב שלך ✓' : 'הוסף ל-Watchlist'}
           </button>
@@ -67,13 +70,13 @@ export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = fal
               <h3 style="font-size: 1.15rem; margin: 0;">גרף תנועת שערים היסטורי (Chart.js)</h3>
             </div>
             <div style="font-size: 0.75rem; color: var(--text-dim);">
-              אינטראקטיבי • 14 ימי מסחר אחרונים
+              נתונים היסטוריים מ-Alpha Vantage
             </div>
           </div>
 
           <!-- Canvas Container -->
           <div style="position: relative; height: 350px; width: 100%;">
-            <canvas id="stock-details-canvas"></canvas>
+            ${chartMessage ? `<div role="status" style="display: grid; place-items: center; height: 100%; color: var(--text-muted); text-align: center; padding: 20px;">${escapeHtml(chartMessage)}</div>` : '<canvas id="stock-details-canvas"></canvas>'}
           </div>
         </div>
 
@@ -99,7 +102,7 @@ export function renderStockDetailsView(stock, aiAnalysis = '', isAiLoading = fal
                 </div>
               ` : `
                 <div style="font-size: 0.85rem; line-height: 1.7; color: var(--text-main); white-space: pre-line;">
-                  ${aiAnalysis || 'לחץ על "רענן ניתוח AI" כדי להפיק דוח מעמיק עבור מניה זו.'}
+                  ${escapeHtml(aiAnalysis || 'לחץ על "רענן ניתוח AI" כדי להפיק דוח מעמיק עבור מניה זו.')}
                 </div>
               `}
             </div>

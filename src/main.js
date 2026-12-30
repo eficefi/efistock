@@ -40,7 +40,7 @@ import {
   PlusCircle
 } from 'lucide';
 
-import { User, RegisteredUser, AdminUser, Stock, Watchlist } from './models/index.js';
+import { Stock, Watchlist } from './models/index.js';
 import { 
   FirebaseService, 
   AuthService, 
@@ -48,6 +48,7 @@ import {
   NewsApiService, 
   AIService 
 } from './services/index.js';
+import { isFirebaseConfigured } from './services/firebaseService.js';
 
 import { 
   renderNavbar, 
@@ -63,6 +64,8 @@ import {
   renderAdminPanelView, 
   renderAuthView 
 } from './views/index.js';
+import { watchlistController } from './controllers/WatchlistController.js';
+import { escapeHtml } from './utils/html.js';
 
 // ==========================================
 // Application State & Initial Setup
@@ -87,34 +90,13 @@ const stocksCatalog = [
 
 // 2. Initial User & Watchlist (OOP Composition)
 let currentUser = AuthService.getCurrentUser();
-const userWatchlist = new Watchlist('wl_default', currentUser ? currentUser.uid : 'guest');
-userWatchlist.addStock(stocksCatalog[0]); // NVDA
-userWatchlist.addStock(stocksCatalog[1]); // AAPL
+let userWatchlist = new Watchlist('wl_guest', 'guest');
+let watchlistError = '';
+let watchlistSector = 'ALL';
+let filteredWatchlistItems = null;
 
-// 3. Initial Instant News Articles (No network blocking!)
-let newsArticles = [
-  {
-    title: "Tech Giants Rally as AI Chip Demand Surges Across Enterprise Sectors",
-    description: "Semiconductor and cloud computing leaders continue record-breaking momentum driven by artificial intelligence infrastructure expansion.",
-    url: "https://finance.yahoo.com",
-    publishedAt: new Date().toISOString(),
-    source: "MarketWatch"
-  },
-  {
-    title: "Federal Reserve Signals Cautious Path on Interest Rate Adjustments",
-    description: "Central bank officials highlight stable labor market metrics while assessing inflation cooling trends before the upcoming rate decision.",
-    url: "https://www.bloomberg.com",
-    publishedAt: new Date(Date.now() - 3600000).toISOString(),
-    source: "Bloomberg"
-  },
-  {
-    title: "S&P 500 Holds Near All-Time Highs Following Strong Corporate Earnings",
-    description: "Wall Street indices register solid gains led by communications and technology stocks beating Wall Street consensus quarterly targets.",
-    url: "https://www.reuters.com",
-    publishedAt: new Date(Date.now() - 7200000).toISOString(),
-    source: "Reuters"
-  }
-];
+let newsArticles = [];
+let newsMessage = 'מגדירים את שירות החדשות...';
 
 // 4. View & Route State
 let currentRoute = 'home';
@@ -125,6 +107,9 @@ let authActiveTab = 'signin';
 let authMessage = { text: '', type: '' };
 
 const stockAiCache = {};
+const stockHistoryCache = new Map();
+const stockHistoryErrors = new Map();
+const stockHistoryRequests = new Set();
 let isAiDetailsLoading = false;
 let currentChartInstance = null;
 
@@ -169,9 +154,11 @@ function renderApp() {
     // Find active stock for details
     const currentDetailStock = stocksCatalog.find(s => s.symbol === selectedDetailSymbol) || stocksCatalog[0];
     const isInWatchlist = userWatchlist.items.some(s => s.symbol === currentDetailStock.symbol);
+    const chartMessage = stockHistoryCache.has(currentDetailStock.symbol)
+      ? (stockHistoryCache.get(currentDetailStock.symbol).length ? '' : stockHistoryErrors.get(currentDetailStock.symbol) || 'אין נתונים היסטוריים להצגה.')
+      : 'טוען נתוני מחירים היסטוריים...';
 
-    // Destroy previous chart if leaving details view
-    if (currentRoute !== 'details' && currentChartInstance) {
+    if (currentChartInstance) {
       try {
         currentChartInstance.destroy();
       } catch (e) {
@@ -188,12 +175,19 @@ function renderApp() {
           currentDetailStock, 
           stockAiCache[currentDetailStock.symbol] || '', 
           isAiDetailsLoading, 
-          isInWatchlist
+          isInWatchlist,
+          chartMessage
         );
         break;
 
       case 'dashboard':
-        viewHtml = renderPersonalDashboardView(currentUser, userWatchlist);
+        viewHtml = renderPersonalDashboardView(
+          currentUser,
+          userWatchlist,
+          watchlistError,
+          watchlistSector,
+          filteredWatchlistItems
+        );
         break;
 
       case 'admin':
@@ -201,7 +195,7 @@ function renderApp() {
         break;
 
       case 'auth':
-        viewHtml = renderAuthView(authActiveTab, authMessage);
+        viewHtml = renderAuthView(authActiveTab, authMessage, isFirebaseConfigured);
         break;
 
       case 'home':
@@ -210,7 +204,8 @@ function renderApp() {
           stocksCatalog, 
           newsArticles, 
           homeSearchQuery, 
-          homeSelectedSector
+          homeSelectedSector,
+          newsMessage
         );
         break;
     }
@@ -241,14 +236,31 @@ function renderApp() {
 
     // 3. Post-Render Chart Initialization for Stock Details
     if (currentRoute === 'details') {
+      const history = stockHistoryCache.get(currentDetailStock.symbol);
       const canvas = document.querySelector('#stock-details-canvas');
-      if (canvas) {
+      if (canvas && history?.length) {
         try {
           currentChartInstance = new StockChart(canvas);
-          currentChartInstance.render(currentDetailStock.symbol, currentDetailStock.currentPrice);
+          currentChartInstance.render(currentDetailStock.symbol, history);
         } catch (chartErr) {
           console.warn('Chart render warning:', chartErr);
         }
+      }
+      if (!stockHistoryCache.has(currentDetailStock.symbol) && !stockHistoryRequests.has(currentDetailStock.symbol)) {
+        const requestedSymbol = currentDetailStock.symbol;
+        stockHistoryRequests.add(requestedSymbol);
+        stockApi.getHistoricalPrices(requestedSymbol)
+          .then(historyData => stockHistoryCache.set(requestedSymbol, historyData))
+          .catch(error => {
+            stockHistoryCache.set(requestedSymbol, []);
+            stockHistoryErrors.set(requestedSymbol, `לא ניתן לטעון היסטוריית מחירים: ${error.message}`);
+          })
+          .finally(() => {
+            stockHistoryRequests.delete(requestedSymbol);
+            if (currentRoute === 'details' && selectedDetailSymbol === requestedSymbol) {
+              renderApp();
+            }
+          });
       }
     }
 
@@ -307,7 +319,7 @@ function renderApp() {
     appContainer.innerHTML = `
       <div style="padding: 40px; text-align: center; color: var(--bear-red); direction: rtl;">
         <h2>שגיאה בטעינת הממשק</h2>
-        <p style="color: var(--text-muted);">${renderError.message}</p>
+        <p style="color: var(--text-muted);">${escapeHtml(renderError.message)}</p>
         <button onclick="window.location.hash='#home'; window.location.reload();" class="btn btn-primary" style="margin-top: 16px;">
           רענן וחזור לעמוד הבית
         </button>
@@ -323,18 +335,29 @@ function renderApp() {
 function attachEventHandlers(currentDetailStock) {
   // Logout Trigger (Navbar)
   document.querySelector('#nav-logout-btn')?.addEventListener('click', async () => {
-    await AuthService.logout();
-    authMessage = { text: 'התנתקת מהמערכת בהצלחה.', type: 'info' };
-    window.location.hash = '#home';
-    renderApp();
+    try {
+      await AuthService.logout();
+      userWatchlist = new Watchlist('wl_guest', 'guest');
+      watchlistError = '';
+      window.location.hash = '#home';
+      renderApp();
+    } catch (error) {
+      window.alert(`ההתנתקות נכשלה: ${error.message}`);
+    }
   });
 
   // Home Search & Filter
   const searchInput = document.querySelector('#home-search-input');
   if (searchInput) {
     searchInput.addEventListener('input', (e) => {
+      const cursorPosition = e.currentTarget.selectionStart;
       homeSearchQuery = e.target.value;
       renderApp();
+      const nextInput = document.querySelector('#home-search-input');
+      nextInput?.focus();
+      if (nextInput && cursorPosition !== null) {
+        nextInput.setSelectionRange(cursorPosition, cursorPosition);
+      }
     });
   }
 
@@ -348,27 +371,65 @@ function attachEventHandlers(currentDetailStock) {
 
   // Quick Add to Watchlist on Home Cards
   document.querySelectorAll('.add-to-watchlist-quick').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       const sym = e.currentTarget.getAttribute('data-symbol');
       const stockToAdd = stocksCatalog.find(s => s.symbol === sym);
       if (stockToAdd) {
-        userWatchlist.addStock(stockToAdd);
-        alert(`מניית ${sym} נוספה בהצלחה לרשימת המעקב שלך!`);
-        renderApp();
+        if (!currentUser) {
+          window.location.hash = '#auth';
+          return;
+        }
+        try {
+          await FirebaseService.upsertStock({
+            symbol: stockToAdd.symbol,
+            companyName: stockToAdd.companyName,
+            sector: stockToAdd.sector,
+            currentPrice: stockToAdd.currentPrice,
+            priceSource: stockToAdd.priceSource
+          });
+          await FirebaseService.addToWatchlist(currentUser.uid, stockToAdd);
+          userWatchlist.addStock(stockToAdd);
+          watchlistError = '';
+          watchlistSector = 'ALL';
+          filteredWatchlistItems = null;
+          renderApp();
+        } catch (error) {
+          window.alert(`לא ניתן לשמור את המניה: ${error.message}`);
+        }
       }
     });
   });
 
   // Stock Details: Watchlist Toggle Button
-  document.querySelector('#details-toggle-watchlist-btn')?.addEventListener('click', (e) => {
+  document.querySelector('#details-toggle-watchlist-btn')?.addEventListener('click', async (e) => {
     const sym = e.currentTarget.getAttribute('data-sym');
     const exists = userWatchlist.items.some(s => s.symbol === sym);
-    if (exists) {
-      userWatchlist.removeStock(sym);
-    } else {
-      userWatchlist.addStock(currentDetailStock);
+    if (!currentUser) {
+      window.location.hash = '#auth';
+      return;
     }
-    renderApp();
+    try {
+      if (exists) {
+        await FirebaseService.removeFromWatchlist(currentUser.uid, sym);
+        userWatchlist.removeStock(sym);
+      } else {
+        await FirebaseService.upsertStock({
+          symbol: currentDetailStock.symbol,
+          companyName: currentDetailStock.companyName,
+          sector: currentDetailStock.sector,
+          currentPrice: currentDetailStock.currentPrice,
+          priceSource: currentDetailStock.priceSource
+        });
+        await FirebaseService.addToWatchlist(currentUser.uid, currentDetailStock);
+        userWatchlist.addStock(currentDetailStock);
+      }
+      watchlistError = '';
+      watchlistSector = 'ALL';
+      filteredWatchlistItems = null;
+      renderApp();
+    } catch (error) {
+      window.alert(`לא ניתן לעדכן את רשימת המעקב: ${error.message}`);
+    }
   });
 
   // Stock Details: AI Analysis Button
@@ -390,6 +451,10 @@ function attachEventHandlers(currentDetailStock) {
   // Dashboard: Quick Add Stock Form
   document.querySelector('#dashboard-add-stock-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!currentUser) {
+      window.location.hash = '#auth';
+      return;
+    }
     const input = document.querySelector('#dashboard-stock-ticker');
     const ticker = input?.value.trim().toUpperCase();
     if (ticker) {
@@ -399,46 +464,105 @@ function attachEventHandlers(currentDetailStock) {
           found = await stockApi.getStockData(ticker);
           stocksCatalog.push(found);
         } catch (err) {
-          found = new Stock(ticker, `${ticker} Corp`, 150.00, 'General', false);
+          window.alert(`לא ניתן לקבל נתונים עבור ${ticker}: ${err.message}`);
+          return;
         }
       }
-      userWatchlist.addStock(found);
-      renderApp();
+      try {
+        await FirebaseService.upsertStock({
+          symbol: found.symbol,
+          companyName: found.companyName,
+          sector: found.sector,
+          currentPrice: found.currentPrice,
+          priceSource: found.priceSource
+        });
+        await FirebaseService.addToWatchlist(currentUser.uid, found);
+        userWatchlist.addStock(found);
+        watchlistError = '';
+        watchlistSector = 'ALL';
+        filteredWatchlistItems = null;
+        renderApp();
+      } catch (error) {
+        window.alert(`לא ניתן לשמור את המניה: ${error.message}`);
+      }
     }
   });
 
   // Dashboard: Remove Stock from Watchlist
   document.querySelectorAll('.remove-from-watchlist-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       const sym = e.currentTarget.getAttribute('data-symbol');
-      if (sym) {
-        userWatchlist.removeStock(sym);
-        renderApp();
+      if (sym && currentUser) {
+        try {
+          await FirebaseService.removeFromWatchlist(currentUser.uid, sym);
+          userWatchlist.removeStock(sym);
+          watchlistError = '';
+          watchlistSector = 'ALL';
+          filteredWatchlistItems = null;
+          renderApp();
+        } catch (error) {
+          window.alert(`לא ניתן להסיר את המניה: ${error.message}`);
+        }
+      } else if (!currentUser) {
+        window.location.hash = '#auth';
       }
     });
+  });
+
+  document.querySelector('#dashboard-sector-select')?.addEventListener('change', async (event) => {
+    if (!currentUser) {
+      window.location.hash = '#auth';
+      return;
+    }
+    watchlistSector = event.currentTarget.value;
+    try {
+      const records = await watchlistController.fetchFilteredWatchlist(currentUser.uid, watchlistSector);
+      filteredWatchlistItems = records.map(stock => new Stock(
+        stock.ticker,
+        stock.companyName,
+        stock.lastPrice,
+        stock.sector,
+        stock.isHot,
+        stock.changePercent,
+        stock.priceSource
+      ));
+      watchlistError = '';
+    } catch (error) {
+      filteredWatchlistItems = [];
+      watchlistError = `סינון רשימת המעקב נכשל: ${error.message}`;
+    }
+    renderApp();
   });
 
   // Admin Panel: Toggle isHot status (AdminUser method)
   document.querySelectorAll('.admin-toggle-hot-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
+      if (!currentUser || currentUser.role !== 'AdminUser') {
+        window.location.hash = currentUser ? '#home' : '#auth';
+        return;
+      }
       const sym = e.currentTarget.getAttribute('data-symbol');
       const targetStock = stocksCatalog.find(s => s.symbol === sym);
       if (targetStock) {
-        const adminUid = currentUser ? currentUser.uid : 'admin_default';
-        const adminEmail = currentUser ? currentUser.email : 'admin@efistock.com';
-        const adminName = currentUser ? currentUser.displayName : 'Admin';
-        const admin = new AdminUser(adminUid, adminEmail, adminName, 2);
-        admin.updateHotStatus(targetStock, !targetStock.isHot);
-        renderApp();
+        const previousStatus = targetStock.isHot;
+        currentUser.updateHotStatus(targetStock, !previousStatus);
+        try {
+          await FirebaseService.upsertStock({
+            symbol: targetStock.symbol,
+            companyName: targetStock.companyName,
+            sector: targetStock.sector,
+            currentPrice: targetStock.currentPrice,
+            isHot: targetStock.isHot,
+            priceSource: targetStock.priceSource
+          });
+          await FirebaseService.updateStockHotStatus(sym, targetStock.isHot);
+          renderApp();
+        } catch (error) {
+          targetStock.isHot = previousStatus;
+          window.alert(`עדכון המניה נכשל: ${error.message}`);
+        }
       }
     });
-  });
-
-  // Admin: Quick switch to Admin account
-  document.querySelector('#admin-switch-to-admin-btn')?.addEventListener('click', async () => {
-    await AuthService.signIn('admin@efistock.com', 'admin123');
-    window.location.hash = '#admin';
-    renderApp();
   });
 
   // Auth View Handlers
@@ -459,7 +583,8 @@ function attachEventHandlers(currentDetailStock) {
     const email = document.querySelector('#view-signin-email')?.value.trim();
     const password = document.querySelector('#view-signin-password')?.value;
     try {
-      await AuthService.signIn(email, password);
+      currentUser = await AuthService.signIn(email, password);
+      await loadUserWatchlist(currentUser);
       authMessage = { text: 'התחברת בהצלחה!', type: 'success' };
       window.location.hash = '#dashboard';
       renderApp();
@@ -475,7 +600,8 @@ function attachEventHandlers(currentDetailStock) {
     const email = document.querySelector('#view-signup-email')?.value.trim();
     const password = document.querySelector('#view-signup-password')?.value;
     try {
-      await AuthService.signUp(email, password, name);
+      currentUser = await AuthService.signUp(email, password, name);
+      await loadUserWatchlist(currentUser);
       authMessage = { text: 'נרשמת בהצלחה!', type: 'success' };
       window.location.hash = '#dashboard';
       renderApp();
@@ -485,17 +611,51 @@ function attachEventHandlers(currentDetailStock) {
     }
   });
 
-  document.querySelector('#view-quick-user')?.addEventListener('click', async () => {
-    await AuthService.signIn('demo@efistock.com', '123456');
-    window.location.hash = '#dashboard';
-    renderApp();
-  });
+}
 
-  document.querySelector('#view-quick-admin')?.addEventListener('click', async () => {
-    await AuthService.signIn('admin@efistock.com', 'admin123');
-    window.location.hash = '#admin';
-    renderApp();
-  });
+async function loadUserWatchlist(user) {
+  userWatchlist = new Watchlist(user ? `wl_${user.uid}` : 'wl_guest', user?.uid || 'guest');
+  watchlistError = '';
+  watchlistSector = 'ALL';
+  filteredWatchlistItems = null;
+  if (!user || !isFirebaseConfigured) {
+    return;
+  }
+
+  try {
+    const persistedStocks = await FirebaseService.getAllStocks();
+    const persistedSymbols = new Set(persistedStocks.map(stock => stock.ticker));
+    const mergedStocks = persistedStocks.map(stock => new Stock(
+      stock.ticker,
+      stock.companyName,
+      stock.lastPrice,
+      stock.sector,
+      stock.isHot,
+      stock.changePercent,
+      stock.priceSource
+    ));
+    stocksCatalog
+      .filter(stock => !persistedSymbols.has(stock.symbol))
+      .forEach(stock => mergedStocks.push(stock));
+    stocksCatalog.splice(0, stocksCatalog.length, ...mergedStocks);
+  } catch (error) {
+    watchlistError = `טעינת קטלוג המניות נכשלה: ${error.message}`;
+  }
+
+  try {
+    const stocks = await FirebaseService.getUserWatchlist(user.uid);
+    stocks.forEach(stock => userWatchlist.addStock(new Stock(
+      stock.ticker,
+      stock.companyName,
+      stock.lastPrice,
+      stock.sector,
+      stock.isHot,
+      stock.changePercent,
+      stock.priceSource
+    )));
+  } catch (error) {
+    watchlistError = `טעינת רשימת המעקב נכשלה: ${error.message}`;
+  }
 }
 
 // ==========================================
@@ -508,16 +668,27 @@ window.addEventListener('hashchange', parseRoute);
 // 2. Render IMMEDIATELY on script execution (No blank screen!)
 parseRoute();
 
+AuthService.onAuthChange(user => {
+  currentUser = user;
+  void loadUserWatchlist(user).then(renderApp);
+}, error => {
+  authMessage = { text: `טעינת המשתמש נכשלה: ${error.message}`, type: 'error' };
+  renderApp();
+});
+
 // 3. Asynchronously load additional news in the background (Non-blocking)
 newsApi.getEconomicNews('stocks market')
   .then(articles => {
-    if (articles && articles.length > 0) {
-      newsArticles = articles;
-      if (currentRoute === 'home') {
-        renderApp();
-      }
+    newsArticles = articles;
+    newsMessage = articles.length ? '' : 'לא נמצאו חדשות זמינות.';
+    if (currentRoute === 'home') {
+      renderApp();
     }
   })
   .catch(err => {
-    console.warn('Background news load skipped:', err.message);
+    newsArticles = [];
+    newsMessage = `לא ניתן לטעון חדשות: ${err.message}`;
+    if (currentRoute === 'home') {
+      renderApp();
+    }
   });

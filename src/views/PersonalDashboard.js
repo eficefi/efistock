@@ -10,8 +10,15 @@
  */
 
 import { renderWatchlistTable } from '../components/WatchlistTable.js';
+import { escapeHtml } from '../utils/html.js';
 
-export function renderPersonalDashboardView(currentUser, watchlist) {
+export function renderPersonalDashboardView(
+    currentUser,
+    watchlist,
+    watchlistError = '',
+    selectedSector = 'ALL',
+    visibleItems = null
+) {
     // ==========================================
     // Route Guard: חסימת משתמש אורח (Guest)
     // ==========================================
@@ -39,12 +46,15 @@ export function renderPersonalDashboardView(currentUser, watchlist) {
     }
 
     const items = watchlist ? watchlist.items : [];
+    const displayedItems = visibleItems || items;
+    const sectors = [...new Set(items.map(stock => stock.sector).filter(Boolean))].sort();
     const totalPortfolioValue = watchlist && typeof watchlist.getTotalPortfolioValue === 'function' 
         ? watchlist.getTotalPortfolioValue() 
         : items.reduce((sum, s) => sum + (s.currentPrice || s.price || 0), 0);
 
     return `
     <div style="display: flex; flex-direction: column; gap: 28px;">
+      ${watchlistError ? `<div role="alert" class="glass-panel" style="padding: 14px 18px; color: #fb7185;">${escapeHtml(watchlistError)}</div>` : ''}
       
       <!-- User Welcome & Portfolio Valuation KPIs -->
       <section class="glass-panel" style="padding: 28px 32px; position: relative; overflow: hidden;">
@@ -53,26 +63,26 @@ export function renderPersonalDashboardView(currentUser, watchlist) {
           <div>
             <div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 20px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: var(--bull-green); font-size: 0.8rem; font-weight: 600; margin-bottom: 10px;">
               <i data-lucide="user-check" style="width: 14px; height: 14px;"></i>
-              משתמש רשום פעיל (${currentUser.role})
+              משתמש פעיל (${escapeHtml(currentUser.role)})
             </div>
             <h2 style="font-size: 1.85rem; font-weight: 800; margin-bottom: 6px;">
-              שלום, ${currentUser.displayName || currentUser.email} 👋
+              שלום, ${escapeHtml(currentUser.displayName || currentUser.email)} 👋
             </h2>
             <p style="color: var(--text-muted); font-size: 0.95rem; margin: 0;">
-              ברוך הבא לדשבורד האישי שלך. כאן תוכל לנהל את רשימת המעקב, לחשב שווי כולל ולצפות בניתוחים.
+              ברוך הבא לדשבורד האישי שלך. כאן תוכל לנהל את רשימת המעקב, לסכם מחירים שמורים ולצפות בניתוחים.
             </p>
           </div>
 
-          <!-- Total Valuation KPI Box (Watchlist Algorithm) -->
+          <!-- Watchlist price sum; this is not a holdings valuation -->
           <div style="background: rgba(0,0,0,0.4); border: 1px solid var(--border-subtle); padding: 20px 28px; border-radius: var(--radius-sm); text-align: left; min-width: 240px;">
             <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; direction: rtl;">
-              שווי תיק מעקב כולל (Total Value):
+              סכום מחירי המניות ברשימה:
             </div>
             <div style="font-size: 2.2rem; font-weight: 800; font-family: monospace; color: var(--accent-secondary);">
               $${totalPortfolioValue.toFixed(2)}
             </div>
             <div style="font-size: 0.75rem; color: var(--bull-green); margin-top: 4px; direction: rtl;">
-              מחושב אלגוריתמית עפ"י ${items.length} מניות
+              ללא כמויות אחזקה • ${items.length} מניות
             </div>
           </div>
         </div>
@@ -101,12 +111,19 @@ export function renderPersonalDashboardView(currentUser, watchlist) {
               נתונים מסונכרנים ישירות מול מופע ה-OOP מסוג Watchlist ומסד הנתונים
             </span>
           </div>
-          <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">
-            ${items.length} נכסים בתיק
-          </span>
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <label for="dashboard-sector-select" style="font-size: 0.8rem; color: var(--text-muted);">סינון לפי סקטור:</label>
+            <select id="dashboard-sector-select" style="padding: 8px 10px; border-radius: 8px; background: #111827; color: white; border: 1px solid var(--border-subtle);">
+              <option value="ALL" ${selectedSector === 'ALL' ? 'selected' : ''}>כל הסקטורים</option>
+              ${sectors.map(sector => `<option value="${escapeHtml(sector)}" ${selectedSector === sector ? 'selected' : ''}>${escapeHtml(sector)}</option>`).join('')}
+            </select>
+            <span class="badge" style="background: rgba(99, 102, 241, 0.15); color: #818cf8;">
+              ${displayedItems.length} נכסים מוצגים
+            </span>
+          </div>
         </div>
 
-        ${renderWatchlistTable(items)}
+        ${renderWatchlistTable(displayedItems)}
       </section>
 
     </div>

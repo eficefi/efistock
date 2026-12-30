@@ -4,6 +4,8 @@
  * רכיב טבלת מעקב אישית המציג את המניות השמורות של המשתמש.
  */
 
+import { escapeHtml } from '../utils/html.js';
+
 export function renderWatchlistTable(watchlistItems = []) {
     if (!watchlistItems || watchlistItems.length === 0) {
         return `
@@ -28,38 +30,44 @@ export function renderWatchlistTable(watchlistItems = []) {
             <th style="padding: 12px 14px;">סימול (Ticker)</th>
             <th style="padding: 12px 14px;">שם החברה</th>
             <th style="padding: 12px 14px;">סקטור</th>
-            <th style="padding: 12px 14px;">מחיר אחרון</th>
+            <th style="padding: 12px 14px;">מחיר שמור</th>
             <th style="padding: 12px 14px; text-align: left;">פעולות</th>
           </tr>
         </thead>
         <tbody>
           ${watchlistItems.map(stock => `
+            ${(() => {
+              const symbol = escapeHtml(stock.symbol);
+              const price = Number(stock.currentPrice || stock.price || 0);
+              return `
             <tr style="border-bottom: 1px solid rgba(255,255,255,0.04); transition: var(--transition-smooth);">
               <td style="padding: 14px; font-family: monospace; font-weight: 700; font-size: 1rem; color: white;">
-                ${stock.symbol}
+                ${symbol}
               </td>
               <td style="padding: 14px; color: var(--text-muted);">
-                ${stock.companyName}
+                ${escapeHtml(stock.companyName)}
               </td>
               <td style="padding: 14px;">
                 <span class="badge" style="background: rgba(99, 102, 241, 0.1); color: #818cf8; font-size: 0.75rem;">
-                  ${stock.sector}
+                  ${escapeHtml(stock.sector)}
                 </span>
               </td>
               <td style="padding: 14px; font-family: monospace; font-weight: 700; color: var(--accent-secondary); font-size: 1rem;">
-                $${Number(stock.currentPrice || stock.price || 0).toFixed(2)}
+                ${Number.isFinite(price) ? `$${price.toFixed(2)}` : 'לא זמין'}
               </td>
               <td style="padding: 14px; text-align: left;">
                 <div style="display: inline-flex; gap: 8px;">
-                  <a href="#details?sym=${stock.symbol}" class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.75rem; text-decoration: none;">
+                  <a href="#details?sym=${encodeURIComponent(stock.symbol)}" class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.75rem; text-decoration: none;">
                     גרף וניתוח AI
                   </a>
-                  <button class="remove-from-watchlist-btn btn btn-secondary" data-symbol="${stock.symbol}" style="padding: 5px 8px; color: var(--bear-red);" title="הסר מניה">
+                  <button class="remove-from-watchlist-btn btn btn-secondary" data-symbol="${symbol}" style="padding: 5px 8px; color: var(--bear-red);" title="הסר מניה">
                     <i data-lucide="trash-2" style="width: 14px; height: 14px;"></i>
                   </button>
                 </div>
               </td>
             </tr>
+              `;
+            })()}
           `).join('')}
         </tbody>
       </table>

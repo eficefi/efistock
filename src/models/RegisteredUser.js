@@ -23,6 +23,6 @@ export class RegisteredUser extends User {
     }
 
     async askAI(prompt, aiService) {
-        return await aiService.answerUser(prompt);
+        return await aiService.answerUserQuery(prompt, this.uid);
     }
 }

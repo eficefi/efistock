@@ -21,29 +21,58 @@ import {
     where,
     deleteDoc,
     updateDoc,
-    serverTimestamp,
-    orderBy
+    serverTimestamp
 } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
-// קריאת משתני הסביבה (תמיכה מלאה ב-Vite import.meta.env ו-process.env)
-const env = (typeof import.meta !== "undefined" && import.meta.env) ? import.meta.env : {};
+const env = import.meta.env || {};
 
 export const firebaseConfig = {
-    apiKey: env.VITE_FIREBASE_API_KEY || env.REACT_APP_FIREBASE_API_KEY || "demo_api_key",
-    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || env.REACT_APP_FIREBASE_AUTH_DOMAIN || "efistock-demo.firebaseapp.com",
-    projectId: env.VITE_FIREBASE_PROJECT_ID || env.REACT_APP_FIREBASE_PROJECT_ID || "efistock-demo",
-    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || env.REACT_APP_FIREBASE_STORAGE_BUCKET || "efistock-demo.appspot.com",
-    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID || "1234567890",
-    appId: env.VITE_FIREBASE_APP_ID || env.REACT_APP_FIREBASE_APP_ID || "1:1234567890:web:abcdef"
+    apiKey: env.VITE_FIREBASE_API_KEY || "",
+    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "",
+    projectId: env.VITE_FIREBASE_PROJECT_ID || "",
+    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "",
+    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "",
+    appId: env.VITE_FIREBASE_APP_ID || ""
 };
 
-// אתחול האפליקציה (Singleton למניעת כפילויות)
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const requiredFirebaseValues = [
+    firebaseConfig.apiKey,
+    firebaseConfig.authDomain,
+    firebaseConfig.projectId,
+    firebaseConfig.appId
+];
 
-// ייצוא מופע מסד הנתונים ומערכת האימות
-export const db = getFirestore(app);
-export const auth = getAuth(app);
+export const isFirebaseConfigured = requiredFirebaseValues.every(
+    value => value.trim() && !/^(demo|your_|placeholder|changeme)/i.test(value.trim())
+);
+
+const app = isFirebaseConfigured
+    ? (getApps().length === 0 ? initializeApp(firebaseConfig) : getApp())
+    : null;
+
+export const db = app ? getFirestore(app) : null;
+export const auth = app ? getAuth(app) : null;
+
+function requireFirebase() {
+    if (!isFirebaseConfigured || !db || !auth) {
+        throw new Error("Firebase לא הוגדר. יש להעתיק את .env.example לקובץ .env ולהגדיר את פרטי הפרויקט.");
+    }
+}
+
+async function hydrateWatchlist(entries) {
+    return Promise.all(entries.map(async entry => {
+        const stockSnapshot = await getDoc(doc(db, COLLECTIONS.STOCKS, entry.stockId));
+        if (!stockSnapshot.exists()) {
+            return null;
+        }
+        return {
+            ...stockSnapshot.data(),
+            targetPrice: entry.targetPrice ?? null,
+            addedAt: entry.addedAt
+        };
+    })).then(stocks => stocks.filter(Boolean));
+}
 
 // שמות האוספים (Collections)
 export const COLLECTIONS = {
@@ -67,56 +96,39 @@ export class FirebaseService {
      * @param {Object} userData - { uid, email, displayName, role }
      */
     static async createUserProfile(userData) {
-        try {
-            const userRef = doc(db, COLLECTIONS.USERS, userData.uid);
-            const userPayload = {
-                uid: userData.uid,
-                email: userData.email,
-                displayName: userData.displayName || "",
-                role: userData.role || "RegisteredUser",
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-            };
-            await setDoc(userRef, userPayload, { merge: true });
-            return { success: true, data: userPayload };
-        } catch (error) {
-            console.warn("[FirebaseService] createUserProfile (Simulated or Offline):", error.message);
-            return { success: false, error: error.message };
-        }
+        requireFirebase();
+        const userRef = doc(db, COLLECTIONS.USERS, userData.uid);
+        const userPayload = {
+            uid: userData.uid,
+            email: userData.email,
+            displayName: userData.displayName || "",
+            role: "RegisteredUser",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+        };
+        await setDoc(userRef, userPayload);
+        return userPayload;
     }
 
     /**
      * שליפת פרופיל משתמש לפי UID
      */
     static async getUserProfile(uid) {
-        try {
-            const userRef = doc(db, COLLECTIONS.USERS, uid);
-            const userSnap = await getDoc(userRef);
-            if (userSnap.exists()) {
-                return { success: true, data: userSnap.data() };
-            }
-            return { success: false, error: "User not found" };
-        } catch (error) {
-            console.warn("[FirebaseService] getUserProfile:", error.message);
-            return { success: false, error: error.message };
-        }
+        requireFirebase();
+        const userSnap = await getDoc(doc(db, COLLECTIONS.USERS, uid));
+        return userSnap.exists() ? userSnap.data() : null;
     }
 
     /**
      * עדכון פרטי משתמש
      */
     static async updateUserProfile(uid, updateFields) {
-        try {
-            const userRef = doc(db, COLLECTIONS.USERS, uid);
-            await updateDoc(userRef, {
-                ...updateFields,
-                updatedAt: serverTimestamp()
-            });
-            return { success: true };
-        } catch (error) {
-            console.warn("[FirebaseService] updateUserProfile:", error.message);
-            return { success: false, error: error.message };
-        }
+        requireFirebase();
+        const userRef = doc(db, COLLECTIONS.USERS, uid);
+        await updateDoc(userRef, {
+            displayName: String(updateFields.displayName || ""),
+            updatedAt: serverTimestamp()
+        });
     }
 
     // =========================================================================
@@ -128,61 +140,62 @@ export class FirebaseService {
      * @param {Object} stockData - { stockId, ticker, companyName, sector, lastPrice, isHot }
      */
     static async upsertStock(stockData) {
-        try {
-            const ticker = stockData.ticker || stockData.symbol;
-            const stockId = stockData.stockId || `stock_${ticker}`;
-            const stockRef = doc(db, COLLECTIONS.STOCKS, ticker);
-
-            const payload = {
-                stockId: stockId,
-                ticker: ticker,
-                companyName: stockData.companyName,
-                sector: stockData.sector || "General",
-                lastPrice: Number(stockData.lastPrice || stockData.currentPrice || 0),
-                isHot: Boolean(stockData.isHot),
-                updatedAt: serverTimestamp()
-            };
-
-            await setDoc(stockRef, payload, { merge: true });
-            return { success: true, data: payload };
-        } catch (error) {
-            console.warn("[FirebaseService] upsertStock:", error.message);
-            return { success: false, error: error.message };
+        requireFirebase();
+        const ticker = String(stockData.ticker || stockData.symbol || "").trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9.-]{0,9}$/.test(ticker)) {
+            throw new Error("סימול המניה אינו תקין.");
         }
+        const stockRef = doc(db, COLLECTIONS.STOCKS, ticker);
+        const payload = {
+            ticker,
+            companyName: String(stockData.companyName || ticker),
+            sector: String(stockData.sector || "General"),
+            lastPrice: Number(stockData.lastPrice ?? stockData.currentPrice ?? 0),
+            isHot: Boolean(stockData.isHot),
+            priceSource: stockData.priceSource === "api" ? "api" : "sample",
+            updatedAt: serverTimestamp()
+        };
+        if (!Number.isFinite(payload.lastPrice) || payload.lastPrice < 0) {
+            throw new Error("מחיר המניה אינו תקין.");
+        }
+        const existingStock = await getDoc(stockRef);
+        if (existingStock.exists()) {
+            return existingStock.data();
+        }
+        await setDoc(stockRef, payload);
+        return payload;
     }
 
     /**
      * קבלת כל המניות השמורות בבסיס הנתונים
      */
     static async getAllStocks() {
-        try {
-            const querySnapshot = await getDocs(collection(db, COLLECTIONS.STOCKS));
-            const stocks = [];
-            querySnapshot.forEach((docSnap) => {
-                stocks.push(docSnap.data());
-            });
-            return { success: true, data: stocks };
-        } catch (error) {
-            console.warn("[FirebaseService] getAllStocks:", error.message);
-            return { success: false, data: [] };
-        }
+        requireFirebase();
+        const querySnapshot = await getDocs(collection(db, COLLECTIONS.STOCKS));
+        return querySnapshot.docs.map(docSnap => docSnap.data());
     }
 
     /**
      * עדכון מחיר אחרון למניה
      */
     static async updateStockPrice(ticker, newPrice) {
-        try {
-            const stockRef = doc(db, COLLECTIONS.STOCKS, ticker);
-            await updateDoc(stockRef, {
-                lastPrice: Number(newPrice),
-                updatedAt: serverTimestamp()
-            });
-            return { success: true };
-        } catch (error) {
-            console.warn("[FirebaseService] updateStockPrice:", error.message);
-            return { success: false, error: error.message };
+        requireFirebase();
+        const price = Number(newPrice);
+        if (!Number.isFinite(price) || price < 0) {
+            throw new Error("מחיר המניה אינו תקין.");
         }
+        await updateDoc(doc(db, COLLECTIONS.STOCKS, ticker), {
+            lastPrice: price,
+            updatedAt: serverTimestamp()
+        });
+    }
+
+    static async updateStockHotStatus(ticker, isHot) {
+        requireFirebase();
+        await updateDoc(doc(db, COLLECTIONS.STOCKS, ticker), {
+            isHot: Boolean(isHot),
+            updatedAt: serverTimestamp()
+        });
     }
 
     // =========================================================================
@@ -195,62 +208,61 @@ export class FirebaseService {
      * @param {string} stockId - מזהה המניה (או הטיקר)
      * @param {number} targetPrice - מחיר יעד אופציונלי להתראה
      */
-    static async addToWatchlist(userId, stockId, targetPrice = null) {
-        try {
-            // יצירת מזהה ייחודי לקשר בין המשתמש למניה
-            const watchlistId = `wl_${userId}_${stockId}`;
-            const watchlistRef = doc(db, COLLECTIONS.WATCHLISTS, watchlistId);
-
-            const payload = {
-                watchlistId: watchlistId,
-                userId: userId,
-                stockId: stockId,
-                targetPrice: targetPrice !== null ? Number(targetPrice) : null,
-                addedAt: serverTimestamp()
-            };
-
-            await setDoc(watchlistRef, payload);
-            return { success: true, data: payload };
-        } catch (error) {
-            console.warn("[FirebaseService] addToWatchlist:", error.message);
-            return { success: false, error: error.message };
+    static async addToWatchlist(userId, stockData, targetPrice = null) {
+        requireFirebase();
+        const ticker = String(stockData.ticker || stockData.symbol || "").trim().toUpperCase();
+        if (!userId || !ticker) {
+            throw new Error("נדרשים משתמש וסימול מניה כדי לשמור ברשימת המעקב.");
         }
+        const watchlistId = `${userId}_${ticker}`;
+        const payload = {
+            userId,
+            stockId: ticker,
+            sector: String(stockData.sector || "General"),
+            targetPrice: targetPrice === null ? null : Number(targetPrice),
+            addedAt: serverTimestamp()
+        };
+        if (payload.targetPrice !== null && (!Number.isFinite(payload.targetPrice) || payload.targetPrice < 0)) {
+            throw new Error("מחיר היעד אינו תקין.");
+        }
+        await setDoc(doc(db, COLLECTIONS.WATCHLISTS, watchlistId), payload, { merge: true });
+        return payload;
     }
 
     /**
      * הסרת מניה מרשימת המעקב של המשתמש
      */
     static async removeFromWatchlist(userId, stockId) {
-        try {
-            const watchlistId = `wl_${userId}_${stockId}`;
-            const watchlistRef = doc(db, COLLECTIONS.WATCHLISTS, watchlistId);
-            await deleteDoc(watchlistRef);
-            return { success: true };
-        } catch (error) {
-            console.warn("[FirebaseService] removeFromWatchlist:", error.message);
-            return { success: false, error: error.message };
-        }
+        requireFirebase();
+        await deleteDoc(doc(db, COLLECTIONS.WATCHLISTS, `${userId}_${stockId}`));
     }
 
     /**
      * שליפת כל המניות שמשתמש ספציפי עוקב אחריהן
      */
     static async getUserWatchlist(userId) {
-        try {
-            const q = query(
-                collection(db, COLLECTIONS.WATCHLISTS),
-                where("userId", "==", userId)
-            );
-            const querySnapshot = await getDocs(q);
-            const userWatchlist = [];
-            querySnapshot.forEach((docSnap) => {
-                userWatchlist.push(docSnap.data());
-            });
-            return { success: true, data: userWatchlist };
-        } catch (error) {
-            console.warn("[FirebaseService] getUserWatchlist:", error.message);
-            return { success: false, data: [] };
-        }
+        requireFirebase();
+        const snapshot = await getDocs(query(
+            collection(db, COLLECTIONS.WATCHLISTS),
+            where("userId", "==", userId)
+        ));
+        return hydrateWatchlist(snapshot.docs.map(docSnap => docSnap.data()));
+    }
+
+    static async getFilteredWatchlist(userId, sector) {
+        requireFirebase();
+        const snapshot = await getDocs(query(
+            collection(db, COLLECTIONS.WATCHLISTS),
+            where("userId", "==", userId),
+            where("sector", "==", sector)
+        ));
+        return hydrateWatchlist(snapshot.docs.map(docSnap => docSnap.data()));
+    }
+
+    static async getAllWatchlistEntries() {
+        requireFirebase();
+        const snapshot = await getDocs(collection(db, COLLECTIONS.WATCHLISTS));
+        return snapshot.docs.map(docSnap => docSnap.data());
     }
 
     // =========================================================================
@@ -264,26 +276,18 @@ export class FirebaseService {
      * @param {string} responseText - התשובה שחזרה מה-AI
      */
     static async saveAILog(userId, prompt, responseText) {
-        try {
-            const logId = `ai_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-            const logRef = doc(db, COLLECTIONS.AI_LOGS, logId);
-
-            const payload = {
-                logId: logId,
-                userId: userId,
-                articleId: null,
-                prompt: prompt,
-                response: responseText,
-                type: "AI_PROMPT",
-                createdAt: serverTimestamp()
-            };
-
-            await setDoc(logRef, payload);
-            return { success: true, data: payload };
-        } catch (error) {
-            console.warn("[FirebaseService] saveAILog:", error.message);
-            return { success: false, error: error.message };
-        }
+        requireFirebase();
+        const logId = `ai_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+        const payload = {
+            logId,
+            userId,
+            prompt,
+            response: responseText,
+            type: "AI_PROMPT",
+            createdAt: serverTimestamp()
+        };
+        await setDoc(doc(db, COLLECTIONS.AI_LOGS, logId), payload);
+        return payload;
     }
 
     /**
@@ -292,47 +296,35 @@ export class FirebaseService {
      * @param {Object} articleData - { articleId, title, url, source }
      */
     static async saveFavoriteNews(userId, articleData) {
-        try {
-            const logId = `news_${userId}_${articleData.articleId}`;
-            const newsRef = doc(db, COLLECTIONS.FAVORITE_NEWS, logId);
-
-            const payload = {
-                logId: logId,
-                userId: userId,
-                articleId: articleData.articleId,
-                title: articleData.title || "",
-                url: articleData.url || "",
-                source: articleData.source || "MarketNews",
-                type: "FAVORITE_NEWS",
-                createdAt: serverTimestamp()
-            };
-
-            await setDoc(newsRef, payload);
-            return { success: true, data: payload };
-        } catch (error) {
-            console.warn("[FirebaseService] saveFavoriteNews:", error.message);
-            return { success: false, error: error.message };
+        requireFirebase();
+        const articleId = String(articleData.articleId || "");
+        if (!userId || !articleId) {
+            throw new Error("נדרשים משתמש ומזהה כתבה כדי לשמור כתבה מועדפת.");
         }
+        const logId = `news_${userId}_${encodeURIComponent(articleId)}`;
+        const payload = {
+            logId,
+            userId,
+            articleId,
+            title: String(articleData.title || ""),
+            url: String(articleData.url || ""),
+            source: String(articleData.source || "MarketNews"),
+            type: "FAVORITE_NEWS",
+            createdAt: serverTimestamp()
+        };
+        await setDoc(doc(db, COLLECTIONS.FAVORITE_NEWS, logId), payload);
+        return payload;
     }
 
     /**
      * שליפת היסטוריית שאילתות ה-AI של משתמש
      */
     static async getUserAILogs(userId) {
-        try {
-            const q = query(
-                collection(db, COLLECTIONS.AI_LOGS),
-                where("userId", "==", userId)
-            );
-            const querySnapshot = await getDocs(q);
-            const logs = [];
-            querySnapshot.forEach((docSnap) => {
-                logs.push(docSnap.data());
-            });
-            return { success: true, data: logs };
-        } catch (error) {
-            console.warn("[FirebaseService] getUserAILogs:", error.message);
-            return { success: false, data: [] };
-        }
+        requireFirebase();
+        const snapshot = await getDocs(query(
+            collection(db, COLLECTIONS.AI_LOGS),
+            where("userId", "==", userId)
+        ));
+        return snapshot.docs.map(docSnap => docSnap.data());
     }
 }

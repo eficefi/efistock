@@ -4,7 +4,11 @@
  * מסך הרשמה והתחברות למערכת.
  */
 
-export function renderAuthView(activeTab = 'signin', message = { text: '', type: '' }) {
+import { escapeHtml } from '../utils/html.js';
+
+export function renderAuthView(activeTab = 'signin', message = { text: '', type: '' }, firebaseConfigured = false) {
+    const disabled = firebaseConfigured ? '' : 'disabled';
+
     return `
     <div style="max-width: 480px; margin: 40px auto;">
       <div class="glass-panel" style="padding: 32px;">
@@ -29,10 +33,16 @@ export function renderAuthView(activeTab = 'signin', message = { text: '', type:
           </button>
         </div>
 
+        ${!firebaseConfigured ? `
+          <div role="alert" style="padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); color: #fbbf24; font-size: 0.85rem;">
+            שירות ההתחברות אינו מוגדר. יש להגדיר פרטי Firebase בקובץ .env ולהפעיל Email/Password בפרויקט.
+          </div>
+        ` : ''}
+
         ${message.text ? `
           <div style="padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; ${message.type === 'success' ? 'background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); color: #34d399;' : 'background: rgba(244, 63, 94, 0.15); border: 1px solid rgba(244, 63, 94, 0.4); color: #fb7185;'}">
             <i data-lucide="${message.type === 'success' ? 'check-circle' : 'alert-triangle'}" style="width: 16px; height: 16px;"></i>
-            ${message.text}
+            ${escapeHtml(message.text)}
           </div>
         ` : ''}
 
@@ -41,13 +51,13 @@ export function renderAuthView(activeTab = 'signin', message = { text: '', type:
           <form id="view-signin-form" style="display: flex; flex-direction: column; gap: 14px;">
             <div>
               <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">אימייל:</label>
-              <input type="email" id="view-signin-email" required placeholder="name@example.com" style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
+              <input type="email" id="view-signin-email" required placeholder="name@example.com" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
             </div>
             <div>
               <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">סיסמה:</label>
-              <input type="password" id="view-signin-password" required placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
+              <input type="password" id="view-signin-password" required placeholder="••••••••" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
             </div>
-            <button type="submit" class="btn btn-primary" style="margin-top: 8px; padding: 12px;">
+            <button type="submit" class="btn btn-primary" ${disabled} style="margin-top: 8px; padding: 12px;">
               <i data-lucide="log-in" style="width: 16px; height: 16px;"></i>
               התחבר עכשיו
             </button>
@@ -57,35 +67,22 @@ export function renderAuthView(activeTab = 'signin', message = { text: '', type:
           <form id="view-signup-form" style="display: flex; flex-direction: column; gap: 14px;">
             <div>
               <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">שם מלא:</label>
-              <input type="text" id="view-signup-name" required placeholder="ישראל ישראלי" style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
+              <input type="text" id="view-signup-name" required placeholder="ישראל ישראלי" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
             </div>
             <div>
               <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">אימייל:</label>
-              <input type="email" id="view-signup-email" required placeholder="name@example.com" style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
+              <input type="email" id="view-signup-email" required placeholder="name@example.com" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
             </div>
             <div>
               <label style="display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px;">סיסמה (לפחות 6 תווים):</label>
-              <input type="password" id="view-signup-password" required minlength="6" placeholder="••••••••" style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
+              <input type="password" id="view-signup-password" required minlength="6" placeholder="••••••••" ${disabled} style="width: 100%; padding: 10px 14px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--border-subtle); color: white; outline: none;">
             </div>
-            <button type="submit" class="btn btn-primary" style="margin-top: 8px; padding: 12px;">
+            <button type="submit" class="btn btn-primary" ${disabled} style="margin-top: 8px; padding: 12px;">
               <i data-lucide="user-plus" style="width: 16px; height: 16px;"></i>
               הירשם ופתח חשבון
             </button>
           </form>
         `}
-
-        <!-- Quick Demo Switcher -->
-        <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border-subtle);">
-          <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px;">חשבונות הדגמה מהירים (לחיצה אחת):</div>
-          <div style="display: flex; gap: 8px;">
-            <button id="view-quick-user" class="btn btn-secondary" style="flex: 1; font-size: 0.75rem; padding: 8px;">
-              משתמש רשום (דוד)
-            </button>
-            <button id="view-quick-admin" class="btn btn-secondary" style="flex: 1; font-size: 0.75rem; padding: 8px;">
-              מנהל מערכת (Admin)
-            </button>
-          </div>
-        </div>
 
       </div>
     </div>

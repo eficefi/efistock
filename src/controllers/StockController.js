@@ -52,7 +52,7 @@ export class StockController {
         // שמירת המניה עצמה תחילה
         await this.syncToFirestore(stockInstance);
         // יצירת קשר N:M
-        return await FirebaseService.addToWatchlist(userId, stockInstance.symbol, targetPrice);
+        return await FirebaseService.addToWatchlist(userId, stockInstance, targetPrice);
     }
 }
 
