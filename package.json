@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --env-file=.env server/index.js --dev",
     "build": "vite build",
-    "start": "node --env-file=.env server/index.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test server/tests/api.test.js",
     "make-admin": "node --env-file=.env server/make-admin.js"
   },
@@ -16,6 +16,7 @@
   "dependencies": {
     "chart.js": "^4.5.1",
     "express": "^5.3.0",
+    "firebase": "^13.5.1",
     "lucide": "^1.61.0"
   }
 }

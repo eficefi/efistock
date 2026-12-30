@@ -13,7 +13,7 @@ import { FavoriteNewsRepository } from './repositories/FavoriteNewsRepository.js
 import { AnalysisRepository } from './repositories/AnalysisRepository.js';
 import { AuthService } from './services/AuthService.js';
 
-export function createApp({ db, tokenSecret, stockApi, newsApi, aiApi }) {
+export function createApp({ db, tokenSecret, stockApi, newsApi, aiApi, googleAuth }) {
     const users = new UserRepository(db);
     const stocks = new StockRepository(db);
     const watchlists = new WatchlistRepository(db);
@@ -57,6 +57,10 @@ export function createApp({ db, tokenSecret, stockApi, newsApi, aiApi }) {
             email: Validator.email(req.body?.email),
             password: Validator.text(req.body?.password, 'סיסמה', { max: 128 })
         }));
+    });
+
+    api.post('/auth/google', async (req, res) => {
+        res.json(await auth.signInWithGoogle(await googleAuth.verify(req.body?.idToken)));
     });
 
     api.get('/auth/me', requireUser, (req, res) => res.json(req.user));

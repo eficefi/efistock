@@ -3,15 +3,31 @@
  * נכתב בעזרת כלי AI (Claude).
  */
 import assert from 'node:assert/strict';
+import { createSign, generateKeyPairSync } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import { createApp } from '../app.js';
 import { openDatabase } from '../database.js';
 import { UserRepository } from '../repositories/UserRepository.js';
 import { AiApi } from '../services/AiApi.js';
+import { GoogleAuth } from '../services/GoogleAuth.js';
 
 const ANALYSIS = { summary: 'סיכום', sentiment: 'neutral', riskLevel: 3, opportunities: ['א', 'ב'], risks: ['ג'] };
 const db = openDatabase(':memory:');
 let server, baseUrl;
+
+// מפתחות זמניים במקום המפתחות של Google, כדי לבדוק את אימות החתימה בלי אינטרנט
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const googleAuth = new GoogleAuth('demo');
+googleAuth.request = async () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] });
+
+function googleToken(changes = {}, key = privateKey) {
+    const claims = {
+        aud: 'demo', iss: 'https://securetoken.google.com/demo', exp: Date.now() / 1000 + 600, sub: 'g1',
+        email: 'gal@example.com', email_verified: true, name: 'Gal', firebase: { sign_in_provider: 'google.com' }, ...changes
+    };
+    const content = [{ alg: 'RS256', kid: 'k1' }, claims].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+    return `${content}.${createSign('RSA-SHA256').update(content).sign(key, 'base64url')}`;
+}
 
 before(async () => {
     const { app } = createApp({
@@ -24,7 +40,8 @@ before(async () => {
             })
         },
         newsApi: { getLatest: async () => [] },
-        aiApi: { analyze: async () => ANALYSIS }
+        aiApi: { analyze: async () => ANALYSIS },
+        googleAuth
     });
     server = app.listen(0);
     await new Promise(resolve => server.once('listening', resolve));
@@ -130,4 +147,32 @@ test('כתבות שמורות: משתמש לא יכול למחוק כתבה של
 
 test('מפתחות זרים נאכפים', () => {
     assert.throws(() => db.prepare("INSERT INTO watchlists (user_id, symbol) VALUES (9999, 'AAPL')").run(), /FOREIGN KEY/);
+});
+
+test('התחברות עם Google: חשבון נפתח פעם אחת, ואסימון מזויף נדחה', async () => {
+    const enter = async idToken => call('POST', '/auth/google', { body: { idToken } });
+    const first = await enter(googleToken());
+    assert.equal(first.status, 200);
+    assert.equal(first.data.user.role, 'RegisteredUser');
+    assert.equal((await enter(googleToken())).data.user.id, first.data.user.id);
+
+    const otherKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+    const forged = [undefined, 'a.b.c', googleToken({}, otherKey), googleToken({ aud: 'other' }), googleToken({ exp: 1 }),
+        googleToken({ email_verified: false }), googleToken({ firebase: { sign_in_provider: 'password' } })];
+    for (const token of forged) assert.equal((await enter(token)).status, 401);
+
+    await signUp('noa');
+    assert.equal((await enter(googleToken({ sub: 'g2', email: 'noa@example.com' }))).status, 409);
+});
+
+test('AI: כשהמודל עמוס עוברים למודל גיבוי', async () => {
+    const api = new AiApi('key', 'main-model');
+    const tried = [];
+    api.request = async url => {
+        tried.push(url);
+        if (url.includes('main-model')) throw new Error('503');
+        return { candidates: [{ content: { parts: [{ text: JSON.stringify(ANALYSIS) }] } }] };
+    };
+    assert.deepEqual(await api.analyze({ companyName: 'IBM', symbol: 'IBM', sector: 'Other' }, []), ANALYSIS);
+    assert.equal(tried.length, 2);
 });

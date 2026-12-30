@@ -11,6 +11,12 @@ CREATE TABLE IF NOT EXISTS users (
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- חשבונות שנפתחו עם Google (קשר 1:1 למשתמש)
+CREATE TABLE IF NOT EXISTS google_accounts (
+    firebase_uid TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS sectors (
     id   INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE

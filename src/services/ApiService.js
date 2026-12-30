@@ -21,8 +21,9 @@ export class ApiService {
             throw new Error('אין חיבור לשרת. ודאו שהוא פועל ונסו שוב.');
         }
         const data = await response.json().catch(() => null);
-        if (!response.ok) {
-            throw Object.assign(new Error(data?.error || 'השרת לא החזיר תשובה תקינה.'), { status: response.status });
+        const isMissing = data === null && response.status !== 204; // למשל דף HTML במקום JSON
+        if (!response.ok || isMissing) {
+            throw Object.assign(new Error(data?.error || 'השרת לא החזיר תשובה תקינה. ודאו שהוא פועל: npm run dev'), { status: response.status });
         }
         return data;
     }

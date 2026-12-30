@@ -252,6 +252,8 @@ svg { width: 20px; height: 20px; flex: none; }
 
 .auth { max-width: 440px; margin: 0 auto; padding: 28px 16px; }
 .auth > * + * { margin-top: 20px; }
+.divider { display: flex; align-items: center; gap: 12px; font-size: .8125rem; color: var(--text-muted); }
+.divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 
 /* ---------- Tablet and desktop ---------- */
 @media (min-width: 768px) {

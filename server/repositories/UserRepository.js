@@ -1,5 +1,5 @@
 /**
- * UserRepository.js - טבלת users. נכתב בעזרת כלי AI (Claude).
+ * UserRepository.js - הטבלאות users ו-google_accounts. נכתב בעזרת כלי AI (Claude).
  */
 import { BaseRepository } from './BaseRepository.js';
 
@@ -19,6 +19,20 @@ export class UserRepository extends BaseRepository {
     /** כולל הסיסמה המוצפנת; לשימוש השרת בזמן התחברות בלבד */
     findForLogin(email) {
         return this.get('SELECT id, password_hash AS hash, password_salt AS salt FROM users WHERE email = ?', email);
+    }
+
+    findByGoogle(uid) {
+        const account = this.get('SELECT user_id AS id FROM google_accounts WHERE firebase_uid = ?', uid);
+        return account && this.findById(account.id);
+    }
+
+    /** משתמש חדש שנכנס עם Google: עדכון שתי טבלאות יחד */
+    createFromGoogle(uid, details) {
+        return this.transaction(() => {
+            const user = this.create(details);
+            this.run('INSERT INTO google_accounts (firebase_uid, user_id) VALUES (?, ?)', uid, user.id);
+            return user;
+        });
     }
 
     makeAdmin(email) { return this.run("UPDATE users SET role = 'AdminUser' WHERE email = ?", email).changes > 0; }

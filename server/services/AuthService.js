@@ -38,6 +38,17 @@ export class AuthService {
         return this.createSession(this.users.findById(account.id));
     }
 
+    /** כניסה עם פרטים ש-GoogleAuth כבר אימת. בכניסה הראשונה נפתח חשבון */
+    async signInWithGoogle({ uid, email, displayName }) {
+        const existing = this.users.findByGoogle(uid);
+        if (existing) return this.createSession(existing);
+        // סיסמה אקראית שאיש לא יודע, כך שלחשבון הזה אפשר להיכנס רק עם Google
+        const credentials = await this.hashPassword(randomBytes(32).toString('hex'));
+        // לא מחברים לחשבון סיסמה קיים: ייתכן שמישהו אחר פתח אותו עם האימייל הזה
+        if (this.users.findForLogin(email)) throw new HttpError(409, 'האימייל כבר רשום עם סיסמה. התחברו עם האימייל והסיסמה.');
+        return this.createSession(this.users.createFromGoogle(uid, { email, displayName, ...credentials }));
+    }
+
     createSession(user) {
         const payload = Buffer.from(JSON.stringify({ id: user.id, expires: Date.now() + TOKEN_LIFETIME_MS })).toString('base64url');
         return { user, token: `${payload}.${this.sign(payload)}` };

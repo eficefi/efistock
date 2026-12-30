@@ -12,6 +12,7 @@ import { openDatabase } from './database.js';
 import { StockApi } from './services/StockApi.js';
 import { NewsApi } from './services/NewsApi.js';
 import { AiApi } from './services/AiApi.js';
+import { GoogleAuth } from './services/GoogleAuth.js';
 import { PriceUpdater } from './services/PriceUpdater.js';
 
 const { TOKEN_SECRET, STOCK_API_KEY, NEWS_API_KEY, AI_API_KEY, AI_MODEL = 'gemini-3.5-flash-lite', PORT = 3000 } = process.env;
@@ -26,7 +27,8 @@ const { app, stocks } = createApp({
     tokenSecret: TOKEN_SECRET,
     stockApi,
     newsApi: new NewsApi(NEWS_API_KEY),
-    aiApi: new AiApi(AI_API_KEY, AI_MODEL)
+    aiApi: new AiApi(AI_API_KEY, AI_MODEL),
+    googleAuth: new GoogleAuth(process.env.VITE_FIREBASE_PROJECT_ID)
 });
 const server = createServer(app);
 

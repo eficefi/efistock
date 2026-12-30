@@ -6,6 +6,7 @@
 import { ExternalApi } from './ExternalApi.js';
 import { HttpError } from '../errors.js';
 
+const BACKUP_MODEL = 'gemini-flash-lite-latest';
 const SENTIMENTS = ['positive', 'neutral', 'negative'];
 
 const ANALYSIS_SCHEMA = {
@@ -22,7 +23,7 @@ const ANALYSIS_SCHEMA = {
 
 export class AiApi extends ExternalApi {
     constructor(apiKey, model) {
-        super('שירות ה-AI', apiKey, 60_000);
+        super('שירות ה-AI', apiKey, 15_000);
         this.model = model;
     }
 
@@ -33,16 +34,26 @@ export class AiApi extends ExternalApi {
 ${prices || 'אין נתוני מחירים. ציין זאת בסיכום.'}
 הסתמך על המחירים האלה ועל ידע כללי. אל תמציא נתונים פיננסיים ואל תמליץ לקנות או למכור.`;
 
-        const data = await this.request(
-            `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
-                body: JSON.stringify({
-                    contents: [{ parts: [{ text: prompt }] }],
-                    generationConfig: { responseMimeType: 'application/json', responseSchema: ANALYSIS_SCHEMA }
-                })
-            });
+        const data = await this.generate({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', responseSchema: ANALYSIS_SCHEMA }
+        });
         return AiApi.parse(data.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join(''));
+    }
+
+    /** המודל החינמי עמוס לפעמים (שגיאה 503). במקרה כזה מנסים מודל גיבוי, ואז שוב את הראשון */
+    async generate(body) {
+        let lastError;
+        for (const model of [this.model, BACKUP_MODEL, this.model]) {
+            try {
+                return await this.request(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey },
+                    body: JSON.stringify(body)
+                });
+            } catch (error) { lastError = error; }
+        }
+        throw lastError;
     }
 
     /** לא סומכים על המודל: בודקים כל שדה לפני שמשתמשים בו */
